@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#FAF9F7">
+  <title>Maison Réda</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%23111'/><text x='16' y='23' font-family='serif' font-size='20' fill='%23FAF9F7' text-anchor='middle'>R</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Instrument+Serif:ital@0;1&display=swap">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <a class="skip" href="#main" data-a="skip"></a>
+  <header id="header" class="header"></header>
+  <main id="main" tabindex="-1"></main>
+  <footer id="footer" class="footer"></footer>
+
+  <!-- Native modal dialogs: focus trap, ESC and focus return come from the browser -->
+  <dialog id="cart" class="drawer" closedby="any" aria-labelledby="cart-title"></dialog>
+  <dialog id="wish" class="drawer" closedby="any" aria-labelledby="wish-title"></dialog>
+  <dialog id="filters" class="drawer drawer--filters" closedby="any" aria-labelledby="filters-title"></dialog>
+  <dialog id="search" class="search" closedby="any" aria-labelledby="search-title"></dialog>
+  <div id="toasts" class="toasts" popover="manual" role="status" aria-live="polite"></div>
+
+  <noscript>This demo store needs JavaScript.</noscript>
+
+  <!-- Classic deferred scripts (not ES modules) on purpose: browsers block modules over file:// -->
+  <script defer src="js/data.js"></script>
+  <script defer src="js/i18n.js"></script>
+  <script defer src="js/store.js"></script>
+  <script defer src="js/payment.js"></script>
+  <script defer src="js/ui.js"></script>
+  <script defer src="js/views.js"></script>
+  <script defer src="js/cart.js"></script>
+  <script defer src="js/checkout.js"></script>
+  <script defer src="js/app.js"></script>
+</body>
+</html>
