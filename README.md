@@ -1,52 +1,42 @@
-# Maison Réda
+# RedaGo
 
-A small, quiet store: one statement flannel and a shelf of objects for slow mornings.
-**Front-end design demo — no real orders or payments are processed.**
+A playful one-page demo shop for anything: tech, home, outdoor, bags and fashion, dressed up for **Black Friday**.
+**Demo only: no real orders or payments.** Prices, "sold" counts and "claimed" bars are made-up demo data.
 
 ## Run
-Double-click `index.html`. No install, no build. (The only external request is Google Fonts; offline it falls back to system fonts.)
+Double-click `index.html`. No install, no build. The only external request is Google Fonts; offline it falls back to system fonts.
 
-Tests: `node tests/check.js` (translations complete, assets exist, card validation, cart maths).
+Self-check: `node tests/check.js` (all 14 languages complete, every photo exists, card validation, cart and coupon maths).
+
+## What's in it
+- One shop page: auto carousel, categories, flash deals with countdown and "claimed" bars, sort chips, live search
+- Product page, cart and wishlist drawers, lucky-spin coupon wheel, one-page checkout with a simulated card payment
+- 14 languages (English, 中文, Bahasa Indonesia, Bahasa Melayu, 日本語, 한국어, Tiếng Việt, ไทย, हिन्दी, العربية (RTL), Español, Français, Deutsch, Português) and USD / GBP / DZD
+- Motion: fly-to-cart, coin/sparkle bursts, staggered reveals, 3D card tilt, springy drawers, flip-digit countdown, view transitions. All of it switches off with "reduce motion".
+
+Demo cards: `4242 4242 4242 4242` succeeds, `4000 0000 0000 0002` is declined. Coupons: `BF30`, `DEMO10`, `FREESHIP`.
 
 ## Structure
 ```
-index.html          shell + dialogs
-css/styles.css      tokens, layout, motion
-js/data.js          CONFIG + catalog (all languages per product)
-js/i18n.js          UI strings, loc(), t(), tn(), money(), date()
-js/store.js         persisted cart/wishlist, pub/sub, totals
-js/payment.js       FakePaymentProvider + validators
-js/ui.js            icons, media/placeholder, cards, toasts, header/footer
-js/views.js         home, shop, filters, product page
-js/cart.js          cart, wishlist, search
-js/checkout.js      4-step checkout + confirmation
-js/app.js           hash router, events, boot
-assets/             product photos
-tests/check.js      self-check
+index.html        shell, dialogs, script order
+css/styles.css    tokens, layout, animation
+js/data.js        CONFIG + catalog
+js/i18n.js        all languages, t(), money()
+js/store.js       persisted cart / wishlist / coupon, pub/sub, totals
+js/payment.js     FakePaymentProvider + validators (Stripe swap notes inside)
+js/ui.js          helpers, icons, cards, toasts, header, tab bar
+js/fx.js          particles, fly-to-cart, reveal, countdown, carousel, wheel
+js/shop.js        shop page + product page
+js/cart.js        cart + wishlist
+js/checkout.js    checkout + order confirmation
+js/app.js         router, events, boot
 ```
-
 Scripts are classic `defer` scripts rather than ES modules, because browsers block modules over `file://`.
 
 ## Add a product
-1. Save three photos: `assets/<slug>_front_on_person_showcase.jpg`, `..._back_on_person_showcase.jpg`, `..._detail_showcase.jpg`.
-2. Copy an entry in `js/data.js`, give it a unique `id` and `slug`, fill every `L(en, es, fr, de)` field.
-3. Use `colors: [color('charcoal', shots('<slug>'))]`. Objects without photos use `color('oat')` and get the CSS placeholder.
-4. New category or colour: add it to `CATEGORIES` / `COLORS`.
+Put a square photo in `assets/p/`, add a row to `products` in `js/data.js`, then add its name to `names` in every language in `js/i18n.js` (same position). `node tests/check.js` tells you what's missing.
 
-## Add a language
-1. Add `xx: 'xx-XX'` to `CONFIG.languages`.
-2. In `js/i18n.js` add `'xx'` to `COLS` and one string to every row.
-3. In `js/data.js` extend `L()` with a fifth argument and add it to each call. Missing content falls back to English.
-   Open with `?dev` before the `#` to mark fallbacks with `◦`.
-
-CSS uses logical properties in most places, so an RTL language needs little extra work (the price slider stays left-to-right).
-
-## Swap in real Stripe
-Needs a server. See the comment block in `js/payment.js`: create the PaymentIntent server-side from product ids and quantities
-(never trust client prices), replace the card fields in `js/checkout.js` with the Payment Element, and call `stripe.confirmPayment`.
-
-## Assumptions
-- Prices, stock, ratings, material and care text are invented demo data.
-- Currency is USD (`CONFIG.currency`; changing it does not convert prices).
-- The detail photo shows chest pockets and no cross motifs, so it may be a different garment from the front/back shots.
-- Make sure you have the rights to the product photos before publishing the site.
+## Image credits
+- Product photos from [dotnet/eShop](https://github.com/dotnet/eShop) (MIT), [GoogleCloudPlatform/microservices-demo](https://github.com/GoogleCloudPlatform/microservices-demo) (Apache-2.0) and [bagisto/bagisto](https://github.com/bagisto/bagisto) (MIT), resized to WebP.
+- 3D decorations from [microsoft/fluentui-emoji](https://github.com/microsoft/fluentui-emoji) (MIT).
+- Licence texts are in `assets/licenses/`. The flannel shirt photos are the owner's.

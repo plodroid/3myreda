@@ -3,7 +3,7 @@
    PAYMENT — fake provider with a Stripe-shaped interface
    ============================================================ */
 const DECLINE_CARD = '4000000000000002';
-const DEMO_CARD = { card: '4242 4242 4242 4242', expiry: '12/34', cvc: '123', cardName: 'Reda Demo' };
+const DEMO_CARD = { card: '4242 4242 4242 4242', expiry: '12/34', cvc: '123' };
 
 class FakePaymentProvider {
   constructor(delay = 1500) { this.delay = delay; }
@@ -17,13 +17,13 @@ class FakePaymentProvider {
      Raw card numbers must never touch your own code or server in production.
      ─────────────────────────────────────────────────────────── */
   async createPaymentIntent(order) {
-    return { id: `pi_demo_${Date.now().toString(36)}`, amount: Math.round(order.total * 100), currency: CONFIG.currency };
+    return { id: `pi_demo_${Date.now().toString(36)}`, amount: Math.round(order.total * 100), currency: 'USD' };
   }
 
   async confirmPayment(intent, cardDetails) {
     await new Promise((r) => setTimeout(r, this.delay));
     const declined = cardDetails.card.replace(/\D/g, '') === DECLINE_CARD;
-    return declined ? { status: 'declined', error: 'error.declined' } : { status: 'succeeded', id: intent.id };
+    return declined ? { status: 'declined', error: 'declined' } : { status: 'succeeded', id: intent.id };
   }
 }
 
@@ -57,12 +57,12 @@ function futureExpiry(s, now = new Date()) {
 /** Returns an i18n error key, or '' when the value is fine. */
 function validateField(name, value) {
   const v = String(value ?? '').trim();
-  if (name === 'phone') return v && !/^\+?[\d\s().-]{6,20}$/.test(v) ? 'error.phone' : '';
-  if (!v) return 'error.required';
-  if (name === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)) return 'error.email';
-  if (name === 'zip' && !/^[A-Za-z0-9][A-Za-z0-9 -]{2,9}$/.test(v)) return 'error.zip';
-  if (name === 'card' && !luhn(v)) return 'error.card';
-  if (name === 'expiry' && !futureExpiry(v)) return 'error.expiry';
-  if (name === 'cvc' && !/^\d{3,4}$/.test(v)) return 'error.cvc';
+
+  if (!v) return 'errReq';
+  if (name === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)) return 'errEmail';
+  if (name === 'zip' && !/^[A-Za-z0-9][A-Za-z0-9 -]{2,9}$/.test(v)) return 'errZip';
+  if (name === 'card' && !luhn(v)) return 'errCard';
+  if (name === 'expiry' && !futureExpiry(v)) return 'errExpiry';
+  if (name === 'cvc' && !/^\d{3,4}$/.test(v)) return 'errCvc';
   return '';
 }
