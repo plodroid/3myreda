@@ -1,0 +1,8 @@
+Tech, home and outdoor photos (lens, cameras, keyboard, mouse, tablet, plants, lamp,
+stool, armchair, tent, skateboard, jump rope, tennis ball, football) are Unsplash photos
+shipped in the Vendure demo data (github.com/vendure-ecommerce/vendure,
+packages/core/mock-data/assets). Unsplash License: free to use, no permission needed.
+https://unsplash.com/license
+Photographers: brandi-redd, alexander-andrews, eniko-kis, juan-gomez, oscar-ivan-esquivel-arteaga,
+kelly-sikkema, charles-deluvio, mark-tegethoff, alex-rodriguez-santibanez, pierre-chatel-innocenti,
+ruslan-bardash, kari-shea, michael-guite, max-tarkhov, stoica-ionela, ben-hershey, nik-shuliahin.

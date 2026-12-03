@@ -57,12 +57,12 @@ function futureExpiry(s, now = new Date()) {
 /** Returns an i18n error key, or '' when the value is fine. */
 function validateField(name, value) {
   const v = String(value ?? '').trim();
-
   if (!v) return 'errReq';
   if (name === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)) return 'errEmail';
   if (name === 'zip' && !/^[A-Za-z0-9][A-Za-z0-9 -]{2,9}$/.test(v)) return 'errZip';
   if (name === 'card' && !luhn(v)) return 'errCard';
   if (name === 'expiry' && !futureExpiry(v)) return 'errExpiry';
+  if (name === 'password' && v.length < 6) return 'errPass';
   if (name === 'cvc' && !/^\d{3,4}$/.test(v)) return 'errCvc';
   return '';
 }

@@ -1,82 +1,66 @@
 'use strict';
 /* ============================================================
-   CART & WISHLIST
+   CART & WISHLIST drawers
    ============================================================ */
 function addToCart(p, size, qty, source) {
   if (!Store.add(p.id, size, qty)) { toast(t('maxStock')); return false; }
   flyToCart(source);
-  toast(t('added'), true);
+  toast(t('added'), { a: 'open-cart', label: t('cart') });
   return true;
 }
 ACTIONS.quick = (el) => {
   const p = byId(el.dataset.id);
-  if (p.sizes) { location.hash = `#/p/${p.id}`; toast(t('chooseSize')); return; }
-  const r = el.getBoundingClientRect();
-  if (addToCart(p, null, 1, $('img', el.closest('li')))) burst(r.left + r.width / 2, r.top, 'coin', 7);
+  if (p.sizes?.length || p.stock <= 0) { location.hash = `#/p/${encodeURIComponent(p.id)}`; if (p.sizes?.length) toast(t('chooseSize')); return; }
+  addToCart(p, null, 1, $('img', el.closest('li')));
 };
 ACTIONS.wish = (el) => {
-  const r = el.getBoundingClientRect(), id = el.dataset.id;
-  const on = Store.toggleWish(id);
-  if (on) { burst(r.left + r.width / 2, r.top + r.height / 2, 'sparkles', 8); $$(`.heart[data-id="${id}"]`).forEach((b) => replay(b, 'beat')); }
+  const on = Store.toggleWish(el.dataset.id);
+  $$(`.heart[data-id="${CSS.escape(el.dataset.id)}"]`).forEach((b) => { b.setAttribute('aria-pressed', on); if (on) replay(b, 'beat'); });
   toast(t(on ? 'saved' : 'unsaved'));
 };
 ACTIONS['open-cart'] = () => { renderCart(); openDialog('cart'); };
 ACTIONS['open-wish'] = () => { renderWish(); openDialog('wish'); };
 const lineBy = (key) => Store.state.cart.find((l) => lineKey(l) === key);
-ACTIONS['cart-dec'] = (el) => Store.setQty(el.dataset.key, lineBy(el.dataset.key).qty - 1);
-ACTIONS['cart-inc'] = (el) => Store.setQty(el.dataset.key, lineBy(el.dataset.key).qty + 1);
+ACTIONS['cart-dec'] = (el) => Store.setQty(el.dataset.keyRef, lineBy(el.dataset.keyRef).qty - 1);
+ACTIONS['cart-inc'] = (el) => Store.setQty(el.dataset.keyRef, lineBy(el.dataset.keyRef).qty + 1);
 ACTIONS['cart-remove'] = (el) => {
-  const key = el.dataset.key;
-  el.closest('li').animate([{ opacity: 1 }, { opacity: 0, translate: '40px 0' }], { duration: calm() ? 1 : 220, easing: 'ease-out', fill: 'forwards' }).finished.then(() => {
-    Store.remove(key);
-    if (!$('#cart').contains(document.activeElement)) $('#cart button')?.focus();
-  });
+  const li = el.closest('li');
+  const done = () => { Store.remove(el.dataset.keyRef); $('#cart [data-a="close"]')?.focus(); };
+  if (calm()) { done(); return; }
+  li.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateX(16px)' }], { duration: 180, easing: 'ease-out', fill: 'forwards' }).finished.then(done);
 };
 ACTIONS['wish-add'] = (el) => {
   const p = byId(el.dataset.id);
-  if (p.sizes) { $('#wish').close(); location.hash = `#/p/${p.id}`; return; }
+  if (p.sizes?.length) { $('#wish').close(); location.hash = `#/p/${encodeURIComponent(p.id)}`; return; }
   if (addToCart(p, null, 1)) Store.toggleWish(p.id);
 };
 
-const lineHtml = (p, body, end) => `<li class="line"><a href="#/p/${p.id}" data-a="close" tabindex="-1" aria-hidden="true">${media(p)}</a><div><a class="line__name" href="#/p/${p.id}" data-a="close" data-k="ln-${p.id}">${esc(pname(p))}</a>${body}</div>${end}</li>`;
+const lineHtml = (p, key, body, end) => `<li class="line" data-key="${esc(key)}"><a href="#/p/${encodeURIComponent(p.id)}" data-a="close" tabindex="-1" aria-hidden="true" class="line__img">${picture(p.images[0], '')}</a>
+  <div class="line__body"><a class="line__name" href="#/p/${encodeURIComponent(p.id)}" data-a="close">${esc(pname(p))}</a>${body}</div>${end}</li>`;
 const totalsList = (x) => `<dl class="totals"><div><dt>${t('subtotal')}</dt><dd>${money(x.subtotal)}</dd></div>
-  ${x.discount ? `<div class="save"><dt>${t('discount')}</dt><dd>−${money(x.discount)}</dd></div>` : ''}
+  ${x.discount ? `<div class="totals__save"><dt>${t('discount')}</dt><dd>−${money(x.discount)}</dd></div>` : ''}
   <div><dt>${t('shipping')}</dt><dd>${x.shipping ? money(x.shipping) : t('free')}</dd></div>
-  <div class="totals__grand"><dt>${t('total')}</dt><dd data-total="${x.total}">${money(x.total)}</dd></div></dl>`;
+  <div class="totals__grand"><dt>${t('total')}</dt><dd>${money(x.total)}</dd></div></dl>`;
 
 let promoError = false;
-let lastTotal = 0;
-/** Counts the grand total up or down to its new value. */
-function countTo(el, from) {
-  const to = +el.dataset.total, start = performance.now();
-  if (calm() || from === to) return;
-  const step = (now) => {
-    const k = Math.min(1, (now - start) / 450);
-    el.textContent = money(from + (to - from) * (1 - (1 - k) ** 3));
-    if (k < 1 && el.isConnected) requestAnimationFrame(step);
-  };
-  requestAnimationFrame(step);
-}
 function renderCart() {
   const { cart, promo } = Store.state;
   const x = Store.totals();
   const items = cart.map((l) => {
     const p = byId(l.id), key = lineKey(l);
-    return lineHtml(p, `${l.size ? `<p class="muted">${t('size')}: ${l.size}</p>` : ''}${price(p)}<div class="row">${stepper(l.qty, key, 'cart-dec', 'cart-inc', p.stock - Store.inCart(p.id) + l.qty)}</div>`,
-      `<button type="button" class="iconbtn" data-a="cart-remove" data-key="${esc(key)}" data-k="rm-${esc(key)}" aria-label="${esc(`${t('remove')}: ${pname(p)}`)}">${icon('close')}</button>`);
+    return lineHtml(p, key, `${l.size ? `<p class="muted">${t('size')}: ${esc(l.size)}</p>` : ''}${price(p)}${stepper(l.qty, key, 'cart-dec', 'cart-inc', p.stock - Store.inCart(p.id) + l.qty)}`,
+      `<button type="button" class="iconbtn iconbtn--sm" data-a="cart-remove" data-key-ref="${esc(key)}" aria-label="${esc(`${t('remove')}: ${pname(p)}`)}">${icon('trash')}</button>`);
   }).join('');
-  swap($('#cart'), `${dialogHead('cart-title', `${t('cart')} (${num(Store.count())})`)}
-  ${!cart.length ? `<div class="drawer__body">${emptyState('shopping_bags', t('emptyCart'), keepShopping('data-a="close"'))}</div>` : `
-    <div class="drawer__body"><div class="shipbar"><span>🚚 ${x.toFree ? t('toFree', { a: money(x.toFree) }) : t('gotFree')}</span><span class="claim" style="--p:${x.toFree ? (x.subtotal / CONFIG.freeShippingThreshold) * 100 : 100}%"><i></i></span></div><ul>${items}</ul></div>
-    <div class="drawer__foot"><form class="promo" data-form="promo" novalidate><input name="code" data-k="promo" placeholder="${t('promo')}" aria-label="${t('promo')}" autocomplete="off" ${promoError ? 'aria-invalid="true"' : ''}><button class="btn btn--ghost" data-k="apply">${t('apply')}</button></form>
-    <p class="${promoError ? 'error' : 'ok'}" role="status">${promoError ? t('badPromo') : promo ? t('okPromo', { c: promo }) : ''}</p>
-    ${totalsList(x)}<a class="btn btn--big wide pulse" href="#/checkout" data-a="close" data-k="checkout">${t('checkout')}</a></div>`}`);
-  const total = $('#cart [data-total]');
-  if (total) countTo(total, lastTotal);
-  lastTotal = x.total;
+  const progress = Math.min(100, (x.subtotal / CONFIG.freeShippingThreshold) * 100);
+  morph($('#cart'), `${dialogHead('cart-title', `${t('cart')} <span class="muted">(${num(Store.count())})</span>`)}
+  ${!cart.length ? `<div class="sheet__body">${emptyState('bag', t('emptyCart'), keepShopping('data-a="close"'))}</div>` : `
+    <div class="sheet__body"><div class="shipbar"><p>${icon('truck')}${x.toFree ? t('toFree', { a: money(x.toFree) }) : t('gotFree')}</p><span class="meter"><i style="width:${x.toFree ? progress : 100}%"></i></span></div><ul class="lines">${items}</ul></div>
+    <footer class="sheet__foot"><form class="promo" data-form="promo" novalidate><input name="code" placeholder="${t('promo')}" aria-label="${t('promo')}" autocomplete="off" ${promoError ? 'aria-invalid="true"' : ''}><button class="btn btn--ghost btn--sm">${t('apply')}</button></form>
+    <p class="promo__msg ${promoError ? 'error' : 'ok'}" role="status">${promoError ? t('badPromo') : promo ? `${icon('check')}${t('okPromo', { c: promo })}` : ''}</p>
+    ${totalsList(x)}<a class="btn btn--wide" href="#/checkout" data-a="close">${icon('lock')}${t('checkout')}</a></footer>`}`);
 }
 function renderWish() {
-  const items = Store.state.wish.map(byId).map((p) => lineHtml(p, `${price(p)}<button type="button" class="btn btn--small" data-a="wish-add" data-id="${p.id}" data-k="wa-${p.id}">${t(p.sizes ? 'size' : 'add')}</button>`,
-    `<button type="button" class="iconbtn" data-a="wish" data-id="${p.id}" data-k="wr-${p.id}" aria-label="${esc(`${t('remove')}: ${pname(p)}`)}">${icon('close')}</button>`)).join('');
-  swap($('#wish'), `${dialogHead('wish-title', t('wish'))}<div class="drawer__body">${items ? `<ul>${items}</ul>` : emptyState('sparkles', t('emptyWish'), keepShopping('data-a="close"'))}</div>`);
+  const items = Store.state.wish.map(byId).filter(Boolean).map((p) => lineHtml(p, p.id, `${price(p)}<button type="button" class="btn btn--sm btn--ghost" data-a="wish-add" data-id="${esc(p.id)}">${p.sizes?.length ? t('size') : t('add')}</button>`,
+    `<button type="button" class="iconbtn iconbtn--sm" data-a="wish" data-id="${esc(p.id)}" aria-label="${esc(`${t('remove')}: ${pname(p)}`)}">${icon('close')}</button>`)).join('');
+  morph($('#wish'), `${dialogHead('wish-title', t('wish'))}<div class="sheet__body">${items ? `<ul class="lines">${items}</ul>` : emptyState('heart', t('emptyWish'), keepShopping('data-a="close"'))}</div>`);
 }

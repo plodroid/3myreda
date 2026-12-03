@@ -1,71 +1,92 @@
 'use strict';
 /* ============================================================
-   SHARED UI — helpers, icons, cards, toasts, header, tab bar
+   SHARED UI — helpers, DOM patching, cards, toasts, header
    ============================================================ */
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 /** Click handlers, looked up by data-a="name". */
 const ACTIONS = {};
 
-const PATHS = {
-  search: '<circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4 4"/>',
-  heart: '<path d="M12 20.3 4.6 13a4.9 4.9 0 0 1 7-6.9l.4.4.4-.4a4.9 4.9 0 0 1 7 6.9z"/>',
-  cart: '<path d="M3 4h2.5l2.2 11h10.6L21 7H6.4"/><circle cx="9" cy="19.500" r="1.4"/><circle cx="17" cy="19.500" r="1.4"/>',
-  shop: '<path d="M4 10v10h16V10M3 10l2-6h14l2 6a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0z"/>',
-  gift: '<path d="M4 11h16v9H4zM3 7h18v4H3zM12 7v13M12 7C9 7 7.500 3 10 3s2 4 2 4 0-4 2-4 1 4-2 4"/>',
-  close: '<path d="M6 6l12 12M18 6 6 18"/>',
-  plus: '<path d="M12 5v14M5 12h14"/>',
-  minus: '<path d="M5 12h14"/>',
-  star: '<path d="m12 3.500 2.600 5.400 5.900.8-4.300 4.100 1.100 5.800L12 16.800l-5.300 2.800 1.100-5.800-4.300-4.100 5.900-.8z"/>',
-  back: '<path d="M20 12H4m6-6-6 6 6 6"/>',
-};
-const icon = (n) => `<svg class="icon icon--${n}" viewBox="0 0 24 24" aria-hidden="true">${PATHS[n]}</svg>`;
-const deco = (n, cls = '') => `<img class="deco ${cls}" src="assets/deco/${n}.webp" alt="" aria-hidden="true" onerror="this.remove()">`;
-
-/** Re-render a container while keeping keyboard focus on the same control. */
-function swap(el, html) {
-  const k = el.contains(document.activeElement) && document.activeElement.dataset.k;
-  el.innerHTML = html;
-  if (!k) return;
-  const next = $(`[data-k="${CSS.escape(k)}"]`, el);
-  (next && !next.disabled ? next : $('button:not([disabled]), a[href]', el))?.focus({ preventScroll: true });
+/* ── morph: patch `el` to match `html` instead of replacing it, so unchanged
+   nodes (and their running animations, focus and scroll) stay untouched.
+   Elements with a data-key are matched by key; others by position. ── */
+const RUNTIME_CLASSES = ['in'];
+function morph(el, html) {
+  const tpl = document.createElement('template');
+  tpl.innerHTML = html;
+  patchChildren(el, tpl.content);
+}
+const keyOf = (n) => (n.nodeType === 1 ? n.getAttribute('data-key') : null);
+function patchChildren(parent, next) {
+  const keyed = new Map();
+  for (const n of parent.childNodes) { const k = keyOf(n); if (k) keyed.set(k, n); }
+  const wanted = [...next.childNodes];
+  wanted.forEach((n, i) => {
+    const cur = parent.childNodes[i];
+    const k = keyOf(n);
+    let match = null;
+    if (k) { match = keyed.get(k); keyed.delete(k); if (match && match.nodeName !== n.nodeName) match = null; }
+    else if (cur && !keyOf(cur) && cur.nodeType === n.nodeType && cur.nodeName === n.nodeName) match = cur;
+    if (match) patchNode(match, n); else match = document.importNode(n, true);
+    if (match !== cur) parent.insertBefore(match, cur || null);
+  });
+  while (parent.childNodes.length > wanted.length) parent.lastChild.remove();
+}
+function patchNode(a, b) {
+  if (a.nodeType !== 1) { if (a.nodeValue !== b.nodeValue) a.nodeValue = b.nodeValue; return; }
+  for (const { name, value } of b.attributes) {
+    const v = name === 'class' ? [value, ...RUNTIME_CLASSES.filter((c) => a.classList.contains(c))].join(' ') : value;
+    if (a.getAttribute(name) !== v) a.setAttribute(name, v);
+  }
+  for (const { name } of [...a.attributes]) if (!b.hasAttribute(name) && name !== 'style') a.removeAttribute(name);
+  if (a.matches('input, textarea, select')) {
+    if (a !== document.activeElement && 'value' in a && (b.hasAttribute('value') || a.tagName === 'TEXTAREA')) a.value = a.tagName === 'TEXTAREA' ? b.textContent : b.getAttribute('value');
+    if (a.type === 'checkbox' || a.type === 'radio') a.checked = b.hasAttribute('checked');
+    if (a.tagName !== 'SELECT') return;
+  }
+  if (a.hasAttribute('data-static')) return;
+  patchChildren(a, b);
 }
 
-/* A failed photo removes itself, leaving the gradient tile behind. */
-const img = (src, alt, cls = '', eager = false) =>
-  `<img class="${cls}" src="${src}" alt="${esc(alt)}" ${eager ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async" onerror="this.remove()">`;
-const media = (p, hover = false) => `<span class="media">${img(p.image, pname(p))}${hover && p.hover ? img(p.hover, '', 'media__hover') : ''}</span>`;
-
-const price = (p) => `<span class="price"><b>${money(p.price)}</b><s>${money(p.was)}</s></span>`;
-const sold = (p) => t('sold', { n: num(p.sold, { notation: 'compact' }) });
-function heart(p) {
+/* ── Small building blocks ── */
+const picture = (src, alt, cls = '', eager = false) =>
+  `<img class="${cls}" src="${esc(src)}" alt="${esc(alt)}" ${eager ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async" onerror="this.classList.add('broken')">`;
+const off = (p) => (p.was > p.price ? Math.round((1 - p.price / p.was) * 100) : 0);
+const price = (p, cls = '') => `<span class="price ${cls}">${off(p) ? `<b class="price__now price__now--sale">${money(p.price)}</b><s>${money(p.was)}</s>` : `<b class="price__now">${money(p.price)}</b>`}</span>`;
+const stars = (r) => `<span class="stars" style="--r:${(r / 5) * 100}%" aria-label="${num(r)} / 5"></span>`;
+function heart(p, cls = '') {
   const on = Store.state.wish.includes(p.id);
-  return `<button type="button" class="heart" data-a="wish" data-id="${p.id}" data-k="wish-${p.id}" aria-pressed="${on}" aria-label="${esc(`${t('save')}: ${pname(p)}`)}">${icon('heart')}</button>`;
+  return `<button type="button" class="heart ${cls}" data-a="wish" data-id="${esc(p.id)}" aria-pressed="${on}" aria-label="${esc(`${t('save')}: ${pname(p)}`)}">${icon('heart')}</button>`;
 }
-const card = (p, i = 0) => `<li class="card reveal" style="--i:${i % 8}">
-  <a href="#/p/${p.id}" class="card__link">${media(p, true)}<span class="off">-${p.off}%</span>${p.sold > 20000 ? '<span class="hot" aria-hidden="true">HOT</span>' : ''}
-    <span class="card__name">${esc(pname(p))}</span>
-    <span class="card__meta">${icon('star')} ${num(p.rating)} · ${sold(p)}</span>${price(p)}</a>
-  ${heart(p)}
-  <button type="button" class="quick" data-a="quick" data-id="${p.id}" data-k="quick-${p.id}" aria-label="${esc(`${t('add')}: ${pname(p)}`)}">${icon('cart')}${icon('plus')}</button></li>`;
+const card = (p, i = 0) => `<li class="card reveal" data-key="${esc(p.id)}" style="--i:${i % 6}">
+  <a href="#/p/${encodeURIComponent(p.id)}" class="card__link">
+    <span class="media">${picture(p.images[0], pname(p))}${p.images[1] ? picture(p.images[1], '', 'media__alt') : ''}</span>
+    <span class="card__body"><span class="card__name">${esc(pname(p))}</span>
+    ${p.reviews ? `<span class="card__meta">${stars(p.rating)}<span>(${num(p.reviews)})</span></span>` : ''}${price(p)}</span></a>
+  ${off(p) ? `<span class="badge"><span dir="ltr">−${off(p)}%</span></span>` : ''}${heart(p, 'card__heart')}
+  <button type="button" class="quick" data-a="quick" data-id="${esc(p.id)}" aria-label="${esc(`${t('add')}: ${pname(p)}`)}">${icon('plus')}</button></li>`;
 const stepper = (value, key, dec, inc, max) => `<span class="stepper">
-  <button type="button" data-a="${dec}" data-key="${esc(key)}" data-k="${dec}-${esc(key)}" aria-label="${t('qty')} −" ${value <= 1 ? 'disabled' : ''}>${icon('minus')}</button>
-  <output aria-label="${t('qty')}">${num(value)}</output>
-  <button type="button" data-a="${inc}" data-key="${esc(key)}" data-k="${inc}-${esc(key)}" aria-label="${t('qty')} +" ${value >= max ? 'disabled' : ''}>${icon('plus')}</button></span>`;
-const emptyState = (art, title, action = '') => `<div class="empty">${deco(art, 'float')}<h3>${title}</h3>${action}</div>`;
-const keepShopping = (attr = '') => `<a class="btn" href="#/" ${attr}>${t('keep')}</a>`;
+  <button type="button" data-a="${dec}" data-key-ref="${esc(key)}" aria-label="${t('qty')} −" ${value <= 1 ? 'disabled' : ''}>${icon('minus')}</button>
+  <output aria-live="polite" aria-label="${t('qty')}">${num(value)}</output>
+  <button type="button" data-a="${inc}" data-key-ref="${esc(key)}" aria-label="${t('qty')} +" ${value >= max ? 'disabled' : ''}>${icon('plus')}</button></span>`;
+const emptyState = (ic, title, action = '') => `<div class="empty"><span class="empty__icon">${icon(ic)}</span><p>${title}</p>${action}</div>`;
+const keepShopping = (attr = '') => `<a class="btn btn--ghost" href="#/" ${attr}>${t('keep')}</a>`;
 
 /* ── Toasts ── */
-function toast(message, cartLink = false) {
+function toast(message, action = null) {
   const box = $('#toasts');
   const el = document.createElement('div');
   el.className = 'toast';
-  el.innerHTML = `<span>${esc(message)}</span>${cartLink ? `<button type="button" data-a="open-cart">${t('cart')}</button>` : ''}<i></i>`;
+  el.innerHTML = `<span>${esc(message)}</span>${action ? `<button type="button" data-a="${action.a}">${esc(action.label)}</button>` : ''}<i></i>`;
   box.append(el);
-  while (box.children.length > 2) box.firstElementChild.remove();
+  while (box.children.length > 3) box.firstElementChild.remove();
   if (box.showPopover) { if (box.matches(':popover-open')) box.hidePopover(); box.showPopover(); }
-  $('i', el).addEventListener('animationend', () => { el.remove(); if (!box.children.length) box.hidePopover?.(); });
+  $('i', el).addEventListener('animationend', () => {
+    el.classList.add('out');
+    setTimeout(() => { el.remove(); if (!box.children.length) box.hidePopover?.(); }, 200);
+  });
 }
 
 /* ── Dialogs ── */
@@ -74,35 +95,101 @@ function openDialog(id) {
   $$('dialog[open]').forEach((x) => x !== d && x.close());
   if (!d.open) d.showModal();
 }
-const dialogHead = (id, title) => `<div class="drawer__head"><h2 id="${id}">${title}</h2><button type="button" class="iconbtn" data-a="close" data-k="close-${id}" aria-label="${t('close')}">${icon('close')}</button></div>`;
+const dialogHead = (id, title) => `<header class="sheet__head"><h2 id="${id}">${title}</h2><button type="button" class="iconbtn" data-a="close" aria-label="${t('close')}">${icon('close')}</button></header>`;
 ACTIONS.close = (el) => el.closest('dialog').close();
 
-/* ── Header, ticker, bottom tab bar ── */
-const selector = (name, label, value, options) => `<label class="select"><span aria-hidden="true">${esc(value.toUpperCase())}</span><select data-${name} data-k="${name}" aria-label="${label}">${options.map(([v, text]) => `<option value="${v}" ${v === value ? 'selected' : ''}>${text}</option>`).join('')}</select></label>`;
-const navButton = (action, ic, label, count) => `<button type="button" class="iconbtn" data-a="${action}" data-k="${action}-${count || ic}" ${count ? `data-nav="${count}"` : ''}>${icon(ic)}<span class="iconbtn__label">${label}</span>${count ? `<span class="count" data-count="${count}" hidden></span>` : ''}</button>`;
-
+/* ── Header ── */
+const countBadge = (name) => `<span class="count" data-count="${name}" hidden></span>`;
 function renderHeader() {
-  const line = [`★ ${t('bf')}`, t('bfSub', { n: num(Math.max(...products.map((p) => p.off))) }), t('slideShip', { a: money(CONFIG.freeShippingThreshold) }), `★ ${t('slideSpin')}`].map((s) => `<span>${s}</span>`).join('');
-  swap($('#header'), `<div class="ticker" aria-hidden="true"><div>${line}${line}</div></div>
-    <div class="header__row wrap">
-      <a class="logo" href="#/"><span class="logo__mark" aria-hidden="true">R</span><b>${CONFIG.storeName}</b></a>
-      <label class="searchbar">${icon('search')}<input type="search" id="q" data-k="q" value="${esc(view.query)}" placeholder="${t('search')}" aria-label="${t('search')}" autocomplete="off"></label>
-      <div class="header__tools">
-        ${selector('lang', t('language'), lang, Object.entries(LANGS).map(([c, l]) => [c, l.label]))}
-        ${selector('currency', t('currency'), currency, Object.keys(CONFIG.currencies).map((c) => [c, c]))}
-        <span class="desk">${navButton('open-wish', 'heart', t('wish'), 'wish')}${navButton('open-cart', 'cart', t('cart'), 'cart')}</span>
-      </div></div>`);
-  swap($('#tabbar'), `<a class="iconbtn" href="#/" data-k="tab-shop">${icon('shop')}<span class="iconbtn__label">${t('shop')}</span></a>${navButton('open-spin', 'gift', t('spin'))}${navButton('open-wish', 'heart', t('wish'), 'wish')}${navButton('open-cart', 'cart', t('cart'), 'cart')}`);
+  const cur = CONFIG.currencies[currency];
+  const user = Store.state.user;
+  morph($('#header'), `<div class="header__row wrap">
+    <div class="brand"><a class="logo" href="#/" aria-label="${CONFIG.storeName}">${logo()}<span>${CONFIG.storeName}</span></a>
+      <a class="studio-link" href="#/studio">${icon('studio')}<span>Studio</span></a></div>
+    <form class="search" role="search" data-form="search" data-static>
+      <label class="search__box">${icon('search')}
+        <input id="q" type="search" name="q" placeholder="${t('search')}" aria-label="${t('search')}" autocomplete="off" spellcheck="false"
+          role="combobox" aria-expanded="false" aria-controls="suggest" aria-autocomplete="list"><kbd class="search__kbd" aria-hidden="true">/</kbd></label>
+      <button class="search__go">${t('searchBtn')}</button>
+      <div id="suggest" class="suggest" role="listbox" hidden></div></form>
+    <div class="tools">
+      <button type="button" class="pick" data-a="menu" data-menu="lang" aria-haspopup="true" aria-label="${t('language')}: ${esc(L().label)}">${flag(L().flag)}<span>${lang.toUpperCase()}</span>${icon('down', 'pick__chev')}</button>
+      <button type="button" class="pick" data-a="menu" data-menu="currency" aria-haspopup="true" aria-label="${t('currency')}: ${currency}">${flag(cur.flag)}<span>${currency}</span>${icon('down', 'pick__chev')}</button>
+      <button type="button" class="iconbtn" data-a="account" aria-label="${user ? esc(t('signedIn', { n: user.name })) : t('signIn')}">${user ? `<span class="avatar">${esc(user.name[0].toUpperCase())}</span>` : icon('user')}</button>
+      <button type="button" class="iconbtn desk" data-a="open-wish" data-nav="wish">${icon('heart')}${countBadge('wish')}</button>
+      <button type="button" class="iconbtn desk" data-a="open-cart" data-nav="cart">${icon('bag')}${countBadge('cart')}</button>
+    </div></div>`);
+  // the search form is static (keeps typing state); refresh its translated bits by hand
+  const q = $('#q');
+  q.placeholder = t('search'); q.setAttribute('aria-label', t('search'));
+  $('.search__go').textContent = t('searchBtn');
+  morph($('#tabbar'), `<a class="tab" href="#/">${icon('all')}<span>${t('shop')}</span></a>
+    <button type="button" class="tab" data-a="focus-search">${icon('search')}<span>${t('searchBtn')}</span></button>
+    <button type="button" class="tab" data-a="open-wish" data-nav="wish">${icon('heart')}<span>${t('wish')}</span>${countBadge('wish')}</button>
+    <button type="button" class="tab" data-a="open-cart" data-nav="cart">${icon('bag')}<span>${t('cart')}</span>${countBadge('cart')}</button>`);
+  morph($('#chat-fab'), `${icon('chat')}<span>${t('chatTitle')}</span>`);
+  $('#chat-fab').setAttribute('aria-label', t('chatTitle'));
+  $('#foot-note').textContent = t('footer');
   updateCounts();
 }
 function updateCounts() {
   for (const [name, n] of [['wish', Store.state.wish.length], ['cart', Store.count()]]) {
     $$(`[data-count="${name}"]`).forEach((el) => {
-      if (el.textContent && el.textContent !== num(n)) replay(el, 'pop');
+      if (el.textContent && el.textContent !== num(n)) replay(el, 'bump');
       el.textContent = num(n);
       el.hidden = !n;
-      el.parentElement.setAttribute('aria-label', `${t(name)} (${num(n)})`);
     });
+    $$(`[data-nav="${name}"]`).forEach((b) => b.setAttribute('aria-label', `${t(name)} (${num(n)})`));
   }
 }
 function replay(el, cls) { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }
+
+/* ── Flag menus (language / currency) ── */
+ACTIONS.menu = (btn) => {
+  const m = $('#menu');
+  const which = btn.dataset.menu;
+  const items = which === 'lang'
+    ? Object.entries(LANGS).map(([c, l]) => [c, flag(l.flag), l.label, c === lang])
+    : Object.entries(CONFIG.currencies).map(([c, x]) => [c, flag(x.flag), c, c === currency]);
+  m.innerHTML = items.map(([v, f, label, on]) => `<button type="button" role="menuitemradio" aria-checked="${on}" data-a="pick" data-kind="${which}" data-v="${v}">${f}<span>${esc(label)}</span>${on ? icon('check', 'menu__tick') : ''}</button>`).join('');
+  m.setAttribute('aria-label', which === 'lang' ? t('language') : t('currency'));
+  m.showPopover();
+  const r = btn.getBoundingClientRect();
+  const w = m.offsetWidth;
+  m.style.top = `${r.bottom + 6}px`;
+  m.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, document.dir === 'rtl' ? r.left : r.right - w))}px`;
+  ($('[aria-checked="true"]', m) || m.firstElementChild).focus();
+};
+ACTIONS.pick = (el) => {
+  $('#menu').hidePopover();
+  Store.state[el.dataset.kind === 'lang' ? 'lang' : 'currency'] = el.dataset.v;
+  Store.commit();
+  renderAll();
+};
+
+/* ── Motion helpers (subtle) ── */
+const seen = new IntersectionObserver((entries) => entries.forEach((e) => {
+  if (e.isIntersecting) { e.target.classList.add('in'); seen.unobserve(e.target); }
+}), { rootMargin: '0px 0px -4% 0px' });
+const reveal = () => $$('.reveal:not(.in)').forEach((el) => seen.observe(el));
+
+function flyToCart(source) {
+  const target = $$('[data-nav="cart"]').find((b) => b.offsetParent);
+  if (!target) return;
+  if (calm() || !source) { replay(target, 'nudge'); return; }
+  const a = source.getBoundingClientRect(), b = target.getBoundingClientRect();
+  const size = 56;
+  const ghost = document.createElement('img');
+  ghost.src = source.currentSrc || source.src;
+  ghost.alt = '';
+  ghost.className = 'ghost';
+  ghost.style.cssText = `left:${a.left + a.width / 2 - size / 2}px;top:${a.top + a.height / 2 - size / 2}px`;
+  document.body.append(ghost);
+  const dx = b.left + b.width / 2 - (a.left + a.width / 2), dy = b.top + b.height / 2 - (a.top + a.height / 2);
+  ghost.animate([
+    { transform: 'translate(0,0) scale(1)', opacity: 0 },
+    { transform: 'translate(0,0) scale(1)', opacity: 1, offset: 0.12 },
+    { transform: `translate(${dx * 0.5}px,${dy * 0.5 - 40}px) scale(.7)`, opacity: 1, offset: 0.55 },
+    { transform: `translate(${dx}px,${dy}px) scale(.3)`, opacity: 0 },
+  ], { duration: 650, easing: 'cubic-bezier(.4,0,.2,1)' }).finished.finally(() => { ghost.remove(); replay(target, 'nudge'); });
+}

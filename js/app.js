@@ -1,129 +1,156 @@
 'use strict';
 /* ============================================================
-   ROUTER — #/ shop, #/p/<id>, #/checkout, #/done
+   ROUTER — #/ shop · #/c/<cat> · #/s/<query> · #/p/<id>
+            #/checkout · #/done · #/studio[/<id>|/new]
    ============================================================ */
+const route = () => {
+  const [, page = '', ...rest] = (location.hash || '#/').split('/');
+  return { page, arg: decodeURIComponent(rest.join('/')) };
+};
+const notFound = () => `<section class="wrap narrow">${emptyState('search', t('notFound'), keepShopping())}</section>`;
+function viewFor({ page, arg }) {
+  if (page === 'p') { const p = byId(arg); return p && !p.hidden ? [productView(p), pname(p)] : [notFound(), t('notFound')]; }
+  if (page === 'c') return CATS.includes(arg) ? [shopView({ cat: arg }), cname(arg)] : [notFound(), t('notFound')];
+  if (page === 's') return [shopView({ q: arg }), arg];
+  if (page === 'checkout') return [checkoutView(), t('checkout')];
+  if (page === 'done') return [doneView() || shopView(), t('thanks')];
+  if (page === 'studio') return [studioView(), 'Studio'];
+  if (page === '') return [shopView(), t('heroTitle')];
+  return [notFound(), t('notFound')];
+}
 function render() {
-  const [, page = '', id] = (location.hash || '#/').split('/');
-  const product = page === 'p' && byId(id);
-  $('#main').innerHTML = product ? productView(product) : page === 'checkout' ? checkoutView() : page === 'done' ? doneView() : shopView();
-  document.body.dataset.page = product ? 'product' : page || 'shop';
-  document.title = `${product ? pname(product) : page === 'checkout' ? t('checkout') : t('bf')} — ${CONFIG.storeName}`;
-  const first = product && $('#track img');
-  if (first) first.style.viewTransitionName = 'hero';
-  renderResults(); showSlide(0); tick(); reveal();
+  const r = route();
+  const [html, title] = viewFor(r);
+  morph($('#main'), html);
+  document.body.dataset.page = r.page || 'shop';
+  document.title = `${title} · ${CONFIG.storeName}`;
+  if (r.page === 's') $('#q').value = r.arg;
+  reveal();
 }
 let shopScroll = 0;
 let current = location.hash;
 function navigate() {
-  $$('dialog[open]').forEach((d) => d.close());
-  if (!current || current === '#/') shopScroll = scrollY;
-  current = location.hash;
-  pdp = null; co.declined = false;
+  const next = location.hash;
+  if (!next.startsWith('#/') && next !== '') return; // in-page anchors
+  $$('dialog[open]').forEach((d) => d.id !== 'chat' && d.close());
+  closeSuggest();
+  const wasShop = /^#?\/?$/.test(current) || current === '#/';
+  if (wasShop) shopScroll = scrollY;
+  current = next;
+  if (!next.startsWith('#/p/')) pdp = null;
+  co.declined = false; studio.confirm = null;
+  const r = route();
   const update = () => {
     render();
-    scrollTo({ top: current === '#/' ? shopScroll : 0, behavior: 'instant' });
+    scrollTo({ top: (next === '#/' || next === '') && wasShop === false ? shopScroll : 0, behavior: 'instant' });
     $('#main').focus({ preventScroll: true });
-    if (current === '#/done' && order) rain(44);
   };
-  if (!document.startViewTransition || calm()) { update(); return; }
-  const vt = document.startViewTransition(update);
-  [vt.ready, vt.finished].forEach((p) => p.catch(() => {}));
+  if (!document.startViewTransition || calm()) update();
+  else document.startViewTransition(update).ready.catch(() => {});
+  if (r.page === 'studio' && r.arg) openEditor(r.arg);
 }
 
 /* ============================================================
    LANGUAGE & CURRENCY — re-render in place
    ============================================================ */
 function applyPrefs() {
-  lang = Object.hasOwn(LANGS, Store.state.lang) ? Store.state.lang : CONFIG.defaultLang;
+  lang = Store.state.lang;
   currency = Store.state.currency;
-  document.documentElement.lang = LANGS[lang].locale;
+  document.documentElement.lang = L().locale;
   document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
 }
 function renderAll() {
   applyPrefs();
-  const k = document.activeElement?.dataset.k, y = scrollY;
-  $('#toasts').innerHTML = '';
   renderHeader(); render();
-  $('.fab').setAttribute('aria-label', t('spin'));
-  $$('.reveal').forEach((el) => el.classList.add('in'));
   if ($('#cart').open) renderCart();
   if ($('#wish').open) renderWish();
-  if ($('#spin').open) renderSpin();
-  scrollTo({ top: y, behavior: 'instant' });
-  if (k) $(`[data-k="${CSS.escape(k)}"]`)?.focus({ preventScroll: true });
+  if ($('#auth').open) renderAuth();
+  if ($('#chat').open) renderChat();
 }
 
 /* ============================================================
    EVENTS (delegated)
    ============================================================ */
 document.addEventListener('click', (e) => {
-  const link = e.target.closest('a[href^="#/p/"]');
-  const pic = link && (link.closest('li') || link).querySelector('img');
-  if (pic) { $$('img').forEach((i) => { i.style.viewTransitionName = ''; }); pic.style.viewTransitionName = 'hero'; }
   const el = e.target.closest('[data-a]');
   if (el) ACTIONS[el.dataset.a]?.(el, e);
+  if (!e.target.closest('.search')) closeSuggest();
 });
-// closedby="any" fallback (Safari): press and release on the backdrop closes the dialog
-if (!('closedBy' in HTMLDialogElement.prototype)) {
-  const outside = (e, d) => { const r = d.getBoundingClientRect(); return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom; };
-  $$('dialog').forEach((d) => {
-    let down = false;
-    d.addEventListener('pointerdown', (e) => { down = outside(e, d); });
-    d.addEventListener('pointerup', (e) => { if (down && outside(e, d)) d.close(); });
-  });
-}
+document.addEventListener('focusin', (e) => { if (e.target.id === 'q') suggestions(); });
+document.addEventListener('keydown', (e) => {
+  if (e.target.id === 'q') suggestKeys(e);
+  if (e.key === '/' && !e.target.closest('input, textarea, select, [contenteditable]') && !$('dialog[open]:modal')) { e.preventDefault(); $('#q').focus(); }
+});
 document.addEventListener('input', (e) => {
   const el = e.target;
-  if (el.id === 'q') {
-    view.query = el.value;
-    if (document.body.dataset.page !== 'shop') location.hash = '#/';
-    else { renderResults(); if (el.value) $('#deals').scrollIntoView({ block: 'start', behavior: 'instant' }); }
-  } else if (el.matches('[data-co]')) onCheckoutInput(el);
+  if (el.id === 'q') suggestions();
+  else if (el.matches('[data-co]')) onCheckoutInput(el);
+  else if (el.matches('[data-studio-q]')) { studio.q = el.value; renderStudio(); }
+  else if (el.closest('#editor') && el.getAttribute('aria-invalid')) { el.removeAttribute('aria-invalid'); el.parentElement.querySelector('.error')?.remove(); delete studio.errors[el.name]; }
 });
-// searching from another page keeps the caret in the box after navigation
-addEventListener('hashchange', () => { const typing = document.activeElement?.id === 'q'; navigate(); if (typing) setTimeout(() => $('#q').focus({ preventScroll: true }), 60); });
 document.addEventListener('change', (e) => {
   const el = e.target;
-  if (el.matches('[data-lang]')) { Store.state.lang = el.value; Store.commit(); renderAll(); }
-  else if (el.matches('[data-currency]')) { Store.state.currency = el.value; Store.commit(); renderAll(); }
+  if (el.matches('[data-sort]')) { view.sort = el.value; render(); }
   else if (el.matches('[data-size]')) { pdp.size = el.value; pdp.error = false; renderProduct(); }
+  else if (el.matches('[data-ship]')) { Store.state.ship = el.value; Store.commit(); }
+  else if (el.matches('[data-studio-cat]')) { studio.cat = el.value; renderStudio(); }
+  else if (el.matches('[data-st-sizes]')) { readEditor(); renderEditor(); }
+  else if (el.matches('[data-st-upload]')) uploadImages(el);
+  else if (el.matches('[data-st-import]')) importCatalog(el);
 });
 document.addEventListener('submit', (e) => {
   e.preventDefault();
   const form = e.target;
-  if (form.dataset.form === 'checkout') submitCheckout();
-  if (form.dataset.form === 'promo') { promoError = !Store.setPromo(form.code.value); if (promoError) renderCart(); }
+  const kind = form.dataset.form;
+  if (kind === 'search') runSearch($('#q').value);
+  else if (kind === 'checkout') submitCheckout();
+  else if (kind === 'promo') { promoError = !Store.setPromo(form.code.value); if (promoError) renderCart(); }
+  else if (kind === 'auth') submitAuth(form);
+  else if (kind === 'chat') submitChat(form);
+  else if (kind === 'product') ACTIONS['st-save']();
 });
+document.addEventListener('scroll', (e) => { if (e.target.id === 'track') syncThumbs(); }, true);
 $('#cart').addEventListener('close', () => { promoError = false; });
-addEventListener('storage', (e) => { if (e.key === CONFIG.storageKey) { Store.state = loadState(); renderAll(); } });
+$('#chat').addEventListener('close', () => $('#chat-fab').setAttribute('aria-expanded', 'false'));
+$('#editor').addEventListener('close', () => { if (location.hash.startsWith('#/studio/')) history.replaceState(null, '', '#/studio'); current = '#/studio'; });
+// closedby="any" fallback (Safari): a click on the backdrop closes the dialog
+if (!('closedBy' in HTMLDialogElement.prototype)) {
+  $$('dialog[closedby="any"]').forEach((d) => d.addEventListener('click', (e) => { if (e.target === d) d.close(); }));
+}
+addEventListener('hashchange', navigate);
+addEventListener('storage', (e) => {
+  if (e.key === CONFIG.storageKey) { Store.state = loadState(); renderAll(); }
+  if (e.key === CONFIG.catalogKey) { Catalog.load(); Catalog.subs.forEach((fn) => fn()); }
+});
 
+/* Any state change: patch only what shows it. */
 Store.subscribe(() => {
   promoError = false;
   updateCounts();
   if ($('#cart').open) renderCart();
   if ($('#wish').open) renderWish();
+  if ($('#auth').open) renderAuth();
   renderProduct();
   renderCheckout();
-  $$('.card .heart').forEach((b) => b.setAttribute('aria-pressed', Store.state.wish.includes(b.dataset.id)));
+});
+/* Studio edits (here, in another tab, or from the cloud) go live. */
+Catalog.subscribe(() => {
+  Store.prune();
+  const r = route();
+  if (r.page !== 'checkout' && r.page !== 'done') render();
+  if ($('#cart').open) renderCart();
+  if ($('#wish').open) renderWish();
 });
 
-// 3D tilt on cards (mouse only)
-if (matchMedia('(hover: hover) and (pointer: fine)').matches) {
-  document.addEventListener('pointermove', (e) => {
-    const c = e.target.closest?.('.card');
-    if (!c || calm()) return;
-    const r = c.getBoundingClientRect();
-    c.style.setProperty('--rx', `${((e.clientY - r.top) / r.height - 0.5) * -10}deg`);
-    c.style.setProperty('--ry', `${((e.clientX - r.left) / r.width - 0.5) * 10}deg`);
-  });
-  document.addEventListener('pointerout', (e) => { const c = e.target.closest?.('.card'); if (c && !c.contains(e.relatedTarget)) { c.style.removeProperty('--rx'); c.style.removeProperty('--ry'); } });
-}
-$('.fab').setAttribute('aria-label', t('spin'));
-
 /* ============================================================
-   BOOT — brief skeleton, then a coin shower
+   BOOT
    ============================================================ */
 applyPrefs();
+Catalog.load();
+Store.prune();
 renderHeader();
-$('#main').innerHTML = `<ul class="wrap grid" aria-hidden="true">${'<li class="skeleton"></li>'.repeat(10)}</ul>`;
-setTimeout(() => { render(); if ((location.hash || '#/') === '#/') rain(); }, 400);
+render();
+if (route().page === 'studio' && route().arg) openEditor(route().arg);
+Cloud.pull();
+setInterval(() => { if (!document.hidden && Catalog.mode !== 'local') Cloud.pull(); }, 15000);
+addEventListener('focus', () => { if (Catalog.mode !== 'local') Cloud.pull(); });

@@ -1,101 +1,179 @@
 'use strict';
 /* ============================================================
-   SHOP — the only page: banner, categories, flash deals, grid
+   SHOP — home, category and search results; search suggestions
    ============================================================ */
-const view = { cat: 'all', sort: 'hot', query: '', cheap: false };
-const CHEAP = 10; // USD
-
-const fold = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-function results() {
-  const q = fold(view.query.trim());
-  const order = {
-    hot: (a, b) => b.sold - a.sold, newest: (a, b) => b.i - a.i,
-    low: (a, b) => a.price - b.price, high: (a, b) => b.price - a.price, rated: (a, b) => b.rating - a.rating,
-  };
-  return products.filter((p) => (view.cat === 'all' || p.category === view.cat)
-    && (!view.cheap || p.price < CHEAP)
-    // matches the shown language or English
-    && (!q || fold(`${pname(p)} ${LANGS.en.names[p.i]} ${cname(p.category)}`).includes(q))).sort(order[view.sort]);
+const view = { sort: 'hot' };
+const fold = (s) => String(s).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const haystack = (p) => fold(`${pname(p)} ${LANGS.en.names[p.id] || ''} ${cname(p.category)} ${LANGS.en.cats[p.category]} ${p.desc || ''}`);
+/** Products matching every word of the query, best name matches first. */
+function searchProducts(q, list = Catalog.visible()) {
+  const words = fold(q).split(/\s+/).filter(Boolean);
+  if (!words.length) return list;
+  return list.map((p) => {
+    const hay = haystack(p), name = fold(pname(p));
+    if (!words.every((w) => hay.includes(w))) return null;
+    return { p, score: words.reduce((s, w) => s + (name.startsWith(w) ? 3 : name.includes(w) ? 2 : 0), 0) };
+  }).filter(Boolean).sort((a, b) => b.score - a.score).map((x) => x.p);
 }
+const SORTS = {
+  hot: (a, b) => (b.reviews || 0) - (a.reviews || 0),
+  newest: (a, b) => (b.created || 0) - (a.created || 0) || Catalog.list.indexOf(b) - Catalog.list.indexOf(a),
+  low: (a, b) => a.price - b.price,
+  high: (a, b) => b.price - a.price,
+  rated: (a, b) => b.rating - a.rating,
+};
+const onSale = () => Catalog.visible().filter((p) => off(p));
 
-const countdown = () => `<span class="countdown" data-cd dir="ltr" role="timer"></span>`;
+function shopView({ cat = null, q = '' } = {}) {
+  const home = !cat && !q;
+  let list = cat ? Catalog.visible().filter((p) => p.category === cat) : Catalog.visible();
+  list = q ? searchProducts(q, list) : [...list].sort(SORTS[view.sort]);
+  if (q && view.sort !== 'hot') list.sort(SORTS[view.sort]);
+  const title = q ? t('resultsFor', { q: esc(q) }) : cat ? cname(cat) : t('browse');
+  return `${home ? hero() : ''}
+  <nav class="cats wrap" aria-label="${t('productsLabel')}">${['all', ...CATS].map((c) => {
+    const on = c === 'all' ? !cat && !q : c === cat;
+    return `<a class="cat" href="${c === 'all' ? '#/' : `#/c/${c}`}" ${on ? 'aria-current="page"' : ''}>${icon(c)}<span>${c === 'all' ? t('all') : cname(c)}</span></a>`;
+  }).join('')}</nav>
+  ${home && onSale().length ? deals() : ''}
+  <section class="wrap listing" id="products" aria-labelledby="list-title">
+    <header class="listing__head"><div><h2 id="list-title">${title}</h2><p class="muted">${t('items', { n: num(list.length) })}</p></div>
+      <div class="listing__tools">${q ? `<a class="chip" href="#/">${icon('close')}${t('clear')}</a>` : ''}
+      <label class="select"><span class="muted">${t('sort')}</span><select data-sort>${Object.keys(SORTS).map((s) => `<option value="${s}" ${s === view.sort ? 'selected' : ''}>${t(s)}</option>`).join('')}</select>${icon('down')}</label></div></header>
+    ${list.length ? `<ul class="grid">${list.map(card).join('')}</ul>` : emptyState('search', t('none'))}
+  </section>`;
+}
 function hero() {
-  const pics = (ids) => ids.map((id, i) => `<a href="#/p/${id}" class="hero__pic" style="--n:${i}" tabindex="-1">${img(byId(id).image, pname(byId(id)), '', true)}<b>-${byId(id).off}%</b></a>`).join('');
-  const maxOff = num(Math.max(...products.map((p) => p.off)));
-  const slides = [
-    ['night', `<h1 class="shine">${t('bf')}</h1><p>${t('bfSub', { n: maxOff })}</p><p class="hero__clock">${t('ends')} ${countdown()}</p><button type="button" class="btn btn--gold" data-a="jump" data-k="shopnow">${t('shopNow')}</button>`, pics(['smartwatch', 'air-fryer', 'cross-flannel'])],
-    ['hot', `<h2>${t('slideShip', { a: money(CONFIG.freeShippingThreshold) })}</h2><button type="button" class="btn btn--gold" data-a="jump" data-k="shopnow2">${t('shopNow')}</button>`, pics(['backpack', 'boots', 'sunglasses'])],
-    ['jade', `<h2>${t('slideSpin')}</h2><button type="button" class="btn btn--gold" data-a="open-spin" data-k="herospin">${t('spin')}</button>`, pics(['mug', 'drawing-tablet', 'helmet'])],
-  ];
-  return `<section class="hero wrap" aria-roledescription="carousel">
-    <div class="hero__window"><div class="hero__track">${slides.map(([theme, text, art]) => `<div class="hero__slide hero__slide--${theme}"><div class="hero__text">${text}</div><div class="hero__art">${art}</div></div>`).join('')}</div></div>
-    <div class="dots">${slides.map((_, i) => `<button type="button" data-a="slide" data-i="${i}" data-k="dot-${i}" aria-label="${i + 1}"></button>`).join('')}</div></section>`;
+  const picks = ['hoodie', 'instant-camera', 'bonsai'].map(byId).filter((p) => p && !p.hidden);
+  return `<section class="hero wrap">
+    <div class="hero__text reveal"><h1>${t('heroTitle')}</h1><p>${t('heroSub')}</p>
+      <div class="hero__cta"><a class="btn" href="#products" data-a="jump" data-to="products">${t('browse')}</a>
+      <a class="btn btn--ghost" href="#deals" data-a="jump" data-to="deals">${icon('tag')}${t('deals')}</a></div></div>
+    <div class="hero__art">${picks.map((p, i) => `<a href="#/p/${encodeURIComponent(p.id)}" class="hero__pic reveal" style="--i:${i + 1}" tabindex="-1" aria-hidden="true">${picture(p.images[0], '', '', true)}</a>`).join('')}</div>
+  </section>`;
 }
-const categories = () => `<div class="cats wrap" role="group">${['all', ...CATS].map((c, i) => `<button type="button" class="cat reveal" style="--i:${i}" data-a="cat" data-v="${c}" data-k="cat-${c}" aria-pressed="${view.cat === c}"><span>${deco(CAT_ART[c])}</span>${c === 'all' ? t('all') : cname(c)}</button>`).join('')}</div>`;
-const flash = () => `<section class="flash wrap reveal"><header><h2>${deco('fire', 'flicker')} ${t('flash')}</h2><p>${t('ends')} ${countdown()}</p></header>
-  <ul>${[...products].sort((a, b) => b.claimed - a.claimed).slice(0, 8).map((p) => `<li><a href="#/p/${p.id}">${media(p)}<span class="off">-${p.off}%</span><b>${money(p.price)}</b>
-    <span class="claim" style="--p:${p.claimed}%"><i></i><span>${t('claimed', { n: num(p.claimed) })}</span></span><span class="sr">${esc(pname(p))}</span></a></li>`).join('')}</ul></section>`;
+const deals = () => `<section class="wrap deals reveal" id="deals" aria-labelledby="deals-title">
+  <header class="deals__head"><div><h2 id="deals-title">${icon('tag')}${t('deals')}</h2><p class="muted">${t('dealsSub')}</p></div>
+    <div class="deals__nav"><button type="button" class="iconbtn" data-a="rail" data-dir="-1" aria-label="${t('back')}">${icon('prev')}</button><button type="button" class="iconbtn" data-a="rail" data-dir="1" aria-label="${t('browse')}">${icon('next')}</button></div></header>
+  <ul class="rail" id="rail">${onSale().map(card).join('')}</ul></section>`;
+ACTIONS.rail = (el) => {
+  const r = $('#rail');
+  r.scrollBy({ left: el.dataset.dir * r.clientWidth * 0.8 * (document.dir === 'rtl' ? -1 : 1), behavior: calm() ? 'instant' : 'smooth' });
+};
+ACTIONS.jump = (el, e) => { e.preventDefault(); document.getElementById(el.dataset.to)?.scrollIntoView({ behavior: calm() ? 'instant' : 'smooth' }); };
 
-const sortBar = () => `<div class="sortbar wrap" id="deals">
-  <div>${['hot', 'newest', 'low', 'high', 'rated'].map((s) => `<button type="button" class="chip" data-a="sort" data-v="${s}" data-k="sort-${s}" aria-pressed="${view.sort === s}">${t(s)}</button>`).join('')}
-  <button type="button" class="chip chip--cheap" data-a="cheap" data-k="cheap" aria-pressed="${view.cheap}">${t('under', { a: money(CHEAP) })}</button></div>
-  <p id="count" aria-live="polite"></p></div>`;
-
-const shopView = () => `${hero()}${categories()}${flash()}${sortBar()}<section class="wrap" id="results"></section>`;
-function renderResults() {
-  const area = $('#results');
-  if (!area) return;
-  const list = results();
-  $('#count').textContent = t('items', { n: num(list.length) });
-  swap(area, list.length ? `<ul class="grid">${list.map(card).join('')}</ul>` : emptyState('shopping_bags', t('none')));
-  reveal();
+/* ── Search box with suggestions (ARIA combobox) ── */
+let active = -1;
+function suggestions() {
+  const q = $('#q').value.trim();
+  const box = $('#suggest');
+  if (!q) {
+    const pop = ['keyboard', 'hoodie', 'bonsai', 'tent', 'instant-camera'].map(byId).filter(Boolean).map(pname);
+    const recent = Store.state.recent;
+    box.innerHTML = `${recent.length ? `<p class="suggest__label">${icon('search')}${t('searchBtn')}</p><div class="suggest__chips">${recent.map((s) => `<button type="button" class="chip" data-a="search-for" data-q="${esc(s)}">${esc(s)}</button>`).join('')}</div>` : ''}
+      <p class="suggest__label">${t('popularSearches')}</p><div class="suggest__chips">${pop.map((s) => `<button type="button" class="chip" data-a="search-for" data-q="${esc(s)}">${esc(s)}</button>`).join('')}</div>`;
+  } else {
+    const hits = searchProducts(q).slice(0, 6);
+    const mark = (s) => { const i = fold(s).indexOf(fold(q)); return i < 0 ? esc(s) : `${esc(s.slice(0, i))}<mark>${esc(s.slice(i, i + q.length))}</mark>${esc(s.slice(i + q.length))}`; };
+    box.innerHTML = hits.length ? `<p class="suggest__label">${t('productsLabel')}</p>${hits.map((p, i) => `<a id="opt-${i}" role="option" aria-selected="false" class="suggest__item" href="#/p/${encodeURIComponent(p.id)}" data-a="pick-suggest">
+        ${picture(p.images[0], '')}<span><b>${mark(pname(p))}</b><small>${cname(p.category)}</small></span>${price(p)}</a>`).join('')}
+      <button type="submit" class="suggest__all">${icon('search')}${t('resultsFor', { q: esc(q) })}</button>` : `<p class="suggest__none">${t('none')}</p>`;
+  }
+  active = -1;
+  box.hidden = false;
+  $('#q').setAttribute('aria-expanded', 'true');
+  $('#q').removeAttribute('aria-activedescendant');
 }
-function press(group, el) { $$(`[data-a="${group}"]`).forEach((b) => b.setAttribute('aria-pressed', b === el)); }
-ACTIONS.cat = (el) => { view.cat = el.dataset.v; press('cat', el); renderResults(); };
-ACTIONS.sort = (el) => { view.sort = el.dataset.v; press('sort', el); renderResults(); };
-ACTIONS.cheap = (el) => { view.cheap = !view.cheap; el.setAttribute('aria-pressed', view.cheap); renderResults(); };
-ACTIONS.jump = () => $('#deals').scrollIntoView({ behavior: calm() ? 'instant' : 'smooth' });
+function closeSuggest() { $('#suggest').hidden = true; $('#q').setAttribute('aria-expanded', 'false'); }
+function runSearch(q) {
+  q = q.trim();
+  closeSuggest();
+  $('#q').blur();
+  if (!q) return;
+  Store.state.recent = [q, ...Store.state.recent.filter((x) => x !== q)].slice(0, 5);
+  Store.commit();
+  location.hash = `#/s/${encodeURIComponent(q)}`;
+}
+ACTIONS['search-for'] = (el) => { $('#q').value = el.dataset.q; runSearch(el.dataset.q); };
+ACTIONS['pick-suggest'] = () => closeSuggest();
+ACTIONS['focus-search'] = () => { scrollTo({ top: 0, behavior: 'instant' }); $('#q').focus(); };
+function suggestKeys(e) {
+  const opts = $$('#suggest [role="option"]');
+  if (e.key === 'Escape') { closeSuggest(); return; }
+  if (!opts.length || !['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key)) return;
+  if (e.key === 'Enter') { if (active >= 0) { e.preventDefault(); opts[active].click(); } return; }
+  e.preventDefault();
+  // cycles through the options and back to the text box (-1)
+  const n = opts.length;
+  active = e.key === 'ArrowDown' ? (active + 1 >= n ? -1 : active + 1) : (active - 1 < -1 ? n - 1 : active - 1);
+  opts.forEach((o, i) => o.setAttribute('aria-selected', i === active));
+  if (active >= 0) { $('#q').setAttribute('aria-activedescendant', opts[active].id); opts[active].scrollIntoView({ block: 'nearest' }); } else $('#q').removeAttribute('aria-activedescendant');
+}
 
 /* ============================================================
-   PRODUCT
+   PRODUCT PAGE
    ============================================================ */
 let pdp = null; // { id, size, qty, error }
 function productView(p) {
   if (pdp?.id !== p.id) pdp = { id: p.id, size: null, qty: 1, error: false };
   const left = p.stock - Store.inCart(p.id);
-  pdp.qty = Math.max(1, Math.min(pdp.qty, left));
-  const related = products.filter((x) => x !== p).sort((a, b) => (b.category === p.category) - (a.category === p.category) || b.sold - a.sold).slice(0, 5);
-  return `<article class="wrap pdp">
-    <div class="gallery"><a class="back iconbtn" href="#/" aria-label="${t('back')}">${icon('back')}</a>
-      <div class="gallery__track" id="track">${p.gallery.map((src, i) => `<span class="media">${img(src, pname(p), '', i === 0)}</span>`).join('')}</div>
-      ${p.gallery.length > 1 ? `<div class="gallery__thumbs">${p.gallery.map((src, i) => `<button type="button" data-a="shot" data-i="${i}" data-k="shot-${i}" aria-label="${i + 1}"><span class="media">${img(src, '')}</span></button>`).join('')}</div>` : ''}</div>
+  pdp.qty = Math.max(1, Math.min(pdp.qty, Math.max(left, 1)));
+  const related = Catalog.visible().filter((x) => x.id !== p.id).sort((a, b) => (b.category === p.category) - (a.category === p.category) || (b.reviews || 0) - (a.reviews || 0)).slice(0, 4);
+  const stock = p.stock <= 0 ? `<span class="stock stock--out">${t('outStock')}</span>` : p.stock <= 5 ? `<span class="stock stock--low">${t('lowStock', { n: num(p.stock) })}</span>` : `<span class="stock">${icon('check')}${t('inStock')}</span>`;
+  return `<nav class="crumbs wrap" aria-label="breadcrumb"><a href="#/">${t('shop')}</a>${icon('next')}<a href="#/c/${p.category}">${cname(p.category)}</a></nav>
+  <article class="wrap pdp" data-key="pdp-${esc(p.id)}">
+    <div class="gallery">
+      ${p.images.length > 1 ? `<div class="gallery__thumbs">${p.images.map((src, i) => `<button type="button" data-a="shot" data-i="${i}" aria-label="${i + 1} / ${p.images.length}" ${i === 0 ? 'aria-current="true"' : ''}>${picture(src, '')}</button>`).join('')}</div>` : ''}
+      <div class="gallery__track" id="track" tabindex="0" aria-label="${esc(pname(p))}">${p.images.map((src, i) => `<div class="gallery__slide">${picture(src, `${pname(p)} ${i + 1}`, '', i === 0)}</div>`).join('')}</div>
+      ${off(p) ? `<span class="badge badge--lg"><span dir="ltr">−${off(p)}%</span></span>` : ''}
+    </div>
     <div class="pdp__info">
-      <div class="dealstrip"><span>${t('bf')} −${p.off}%</span>${countdown()}</div>
-      <p class="pdp__price">${price(p)}</p>
+      <p class="eyebrow">${cname(p.category)}${off(p) ? ` · <span class="bf">${t('bf')}</span>` : ''}</p>
       <h1>${esc(pname(p))}</h1>
-      <p class="card__meta">${icon('star')} ${num(p.rating)} · ${sold(p)} · ${cname(p.category)}</p>
-      <p class="claim claim--wide" style="--p:${p.claimed}%"><i></i><span>${t('claimed', { n: num(p.claimed) })}</span></p>
-      <p>${blurb(p.category)}</p>
-      ${p.sizes ? `<fieldset><legend>${t('size')}</legend><div class="sizes">${p.sizes.map((s) => `<label><input type="radio" name="size" data-size data-k="size-${s}" value="${s}" ${s === pdp.size ? 'checked' : ''}><span>${s}</span></label>`).join('')}</div>${pdp.error ? `<p class="error" role="alert">${t('chooseSize')}</p>` : ''}</fieldset>` : ''}
-      <p class="ship">🚚 ${t('shipNote')} · ${t('slideShip', { a: money(CONFIG.freeShippingThreshold) })}</p>
-      <div class="buy">${stepper(pdp.qty, 'pdp', 'pdp-dec', 'pdp-inc', left)}<button type="button" class="btn btn--big grow ${left > 0 ? 'pulse' : ''}" data-a="pdp-add" data-k="pdp-add" ${left <= 0 ? 'disabled' : ''}>${left <= 0 ? t('maxStock') : t('add')}</button>${heart(p)}</div>
+      ${p.reviews ? `<p class="pdp__rating">${stars(p.rating)}<span>${num(p.rating)}</span><span class="muted">· ${t('reviews', { n: num(p.reviews) })}</span></p>` : ''}
+      <p class="pdp__price">${price(p, 'price--lg')}</p>
+      ${stock}
+      ${p.sizes?.length ? `<fieldset class="sizes"><legend>${t('size')}</legend><div>${p.sizes.map((s) => `<label><input type="radio" name="size" data-size value="${esc(s)}" ${s === pdp.size ? 'checked' : ''}><span>${esc(s)}</span></label>`).join('')}</div>${pdp.error ? `<p class="error" role="alert">${t('chooseSize')}</p>` : ''}</fieldset>` : ''}
+      <div class="buy">${stepper(pdp.qty, 'pdp', 'pdp-dec', 'pdp-inc', left)}
+        <button type="button" class="btn btn--grow" data-a="pdp-add" ${left <= 0 ? 'disabled' : ''}>${icon('bag')}${left <= 0 ? (p.stock <= 0 ? t('outStock') : t('maxStock')) : t('add')}</button>${heart(p, 'heart--box')}</div>
+      <button type="button" class="btn btn--ghost btn--wide" data-a="buy-now" ${left <= 0 ? 'disabled' : ''}>${t('buyNow')}</button>
+      <ul class="perks"><li>${icon('truck')}<span>${t('shipNote')} · ${t('slideShip', { a: money(CONFIG.freeShippingThreshold) })}</span></li><li>${icon('returns')}<span>${t('returns')}</span></li><li>${icon('lock')}<span>${t('secure')}</span></li></ul>
+      ${p.desc ? `<section class="about"><h2>${t('desc')}</h2><p>${esc(p.desc)}</p></section>` : ''}
+      <button type="button" class="linkbtn" data-a="share">${icon('share')}${t('share')}</button>
     </div></article>
-    <section class="wrap related"><h2>${t('related')}</h2><ul class="grid">${related.map(card).join('')}</ul></section>`;
+  <section class="wrap related"><h2>${t('related')}</h2><ul class="grid grid--4">${related.map(card).join('')}</ul></section>`;
 }
 function renderProduct() {
   const p = byId(pdp?.id);
   if (!p || !location.hash.startsWith('#/p/')) return;
-  const left = $('#track').scrollLeft;
-  swap($('#main'), productView(p));
-  $('#track').scrollLeft = left;
-  $$('.reveal').forEach((el) => el.classList.add('in'));
-  tick();
+  morph($('#main'), productView(p));
 }
-ACTIONS.shot = (el) => $('#track').children[+el.dataset.i].scrollIntoView({ block: 'nearest', inline: 'start', behavior: calm() ? 'instant' : 'smooth' });
+ACTIONS.shot = (el) => {
+  const slide = $('#track').children[+el.dataset.i];
+  $('#track').scrollTo({ left: slide.offsetLeft, behavior: calm() ? 'instant' : 'smooth' });
+};
+function syncThumbs() {
+  const track = $('#track');
+  if (!track) return;
+  const i = Math.round(Math.abs(track.scrollLeft) / track.clientWidth);
+  $$('.gallery__thumbs button').forEach((b, n) => b.toggleAttribute('aria-current', n === i));
+}
 ACTIONS['pdp-dec'] = () => { pdp.qty--; renderProduct(); };
 ACTIONS['pdp-inc'] = () => { pdp.qty++; renderProduct(); };
-ACTIONS['pdp-add'] = () => {
+function pdpReady() {
   const p = byId(pdp.id);
-  if (p.sizes && !pdp.size) { pdp.error = true; renderProduct(); replay($('.sizes'), 'shake'); $('input[name="size"]').focus(); return; }
-  addToCart(p, pdp.size, pdp.qty, $('#track img'));
+  if (p.sizes?.length && !pdp.size) {
+    pdp.error = true; renderProduct(); replay($('.sizes'), 'shake'); $('input[name="size"]').focus();
+    return null;
+  }
+  return p;
+}
+ACTIONS['pdp-add'] = () => { const p = pdpReady(); if (p) addToCart(p, pdp.size, pdp.qty, $('#track img')); };
+ACTIONS['buy-now'] = () => {
+  const p = pdpReady();
+  if (!p) return;
+  if (Store.add(p.id, pdp.size, pdp.qty) || Store.inCart(p.id)) location.hash = '#/checkout';
+};
+ACTIONS.share = async () => {
+  try { await navigator.clipboard.writeText(location.href); toast(t('copied')); } catch { toast(location.href); }
 };
