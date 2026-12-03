@@ -191,5 +191,5 @@ function flyToCart(source) {
     { transform: 'translate(0,0) scale(1)', opacity: 1, offset: 0.12 },
     { transform: `translate(${dx * 0.5}px,${dy * 0.5 - 40}px) scale(.7)`, opacity: 1, offset: 0.55 },
     { transform: `translate(${dx}px,${dy}px) scale(.3)`, opacity: 0 },
-  ], { duration: 650, easing: 'cubic-bezier(.4,0,.2,1)' }).finished.finally(() => { ghost.remove(); replay(target, 'nudge'); });
+  ], { duration: 650, easing: 'cubic-bezier(.4,0,.2,1)' }).finished.finally(() => { ghost.remove(); replay(target, 'shake'); });
 }

@@ -33,25 +33,46 @@ function shopView({ cat = null, q = '' } = {}) {
   return `${home ? hero() : ''}
   <nav class="cats wrap" aria-label="${t('productsLabel')}">${['all', ...CATS].map((c) => {
     const on = c === 'all' ? !cat && !q : c === cat;
-    return `<a class="cat" href="${c === 'all' ? '#/' : `#/c/${c}`}" ${on ? 'aria-current="page"' : ''}>${icon(c)}<span>${c === 'all' ? t('all') : cname(c)}</span></a>`;
+    return `<a class="cat" href="${c === 'all' ? '#/' : `#/c/${c}`}" ${on ? 'aria-current="page"' : ''}><span class="cat__ic">${icon(c)}</span><span>${c === 'all' ? t('all') : cname(c)}</span></a>`;
   }).join('')}</nav>
   ${home && onSale().length ? deals() : ''}
   <section class="wrap listing" id="products" aria-labelledby="list-title">
     <header class="listing__head"><div><h2 id="list-title">${title}</h2><p class="muted">${t('items', { n: num(list.length) })}</p></div>
-      <div class="listing__tools">${q ? `<a class="chip" href="#/">${icon('close')}${t('clear')}</a>` : ''}
-      <label class="select"><span class="muted">${t('sort')}</span><select data-sort>${Object.keys(SORTS).map((s) => `<option value="${s}" ${s === view.sort ? 'selected' : ''}>${t(s)}</option>`).join('')}</select>${icon('down')}</label></div></header>
+      ${q ? `<a class="chip" href="#/">${icon('close')}${t('clear')}</a>` : ''}</header>
+    <div class="sorts" role="group" aria-label="${t('sort')}">${Object.keys(SORTS).map((s) => `<button type="button" class="chip" data-a="sort" data-v="${s}" aria-pressed="${view.sort === s}">${t(s)}</button>`).join('')}</div>
     ${list.length ? `<ul class="grid">${list.map(card).join('')}</ul>` : emptyState('search', t('none'))}
   </section>`;
 }
+let slide = 0;
 function hero() {
-  const picks = ['hoodie', 'instant-camera', 'bonsai'].map(byId).filter((p) => p && !p.hidden);
-  return `<section class="hero wrap">
-    <div class="hero__text reveal"><h1>${t('heroTitle')}</h1><p>${t('heroSub')}</p>
-      <div class="hero__cta"><a class="btn" href="#products" data-a="jump" data-to="products">${t('browse')}</a>
-      <a class="btn btn--ghost" href="#deals" data-a="jump" data-to="deals">${icon('tag')}${t('deals')}</a></div></div>
-    <div class="hero__art">${picks.map((p, i) => `<a href="#/p/${encodeURIComponent(p.id)}" class="hero__pic reveal" style="--i:${i + 1}" tabindex="-1" aria-hidden="true">${picture(p.images[0], '', '', true)}</a>`).join('')}</div>
-  </section>`;
+  const used = new Set();
+  const take = (list) => list.filter((p) => !used.has(p.id)).slice(0, 3).map((p) => (used.add(p.id), p));
+  const sale = take(onSale().sort((a, b) => off(b) - off(a)));
+  const pool = Catalog.visible().sort(SORTS.hot);
+  const pics = (list) => list.map((p, i) => `<a href="#/p/${encodeURIComponent(p.id)}" class="hero__pic" style="--n:${i}" tabindex="-1" aria-hidden="true">${picture(p.images[0], '', '', true)}${off(p) ? `<b><span dir="ltr">−${off(p)}%</span></b>` : ''}</a>`).join('');
+  const go = (to, key = 'browse') => `<div class="hero__cta"><a class="btn" href="#${to}" data-a="jump" data-to="${to}">${t(key)}</a></div>`;
+  const slides = [
+    sale.length && ['night', `<h1 class="shine">${t('bf')}</h1><p>${t('dealsSub')}</p>${go('deals', 'deals')}`, pics(sale)],
+    ['hot', `<h2>${t('slideShip', { a: money(CONFIG.freeShippingThreshold) })}</h2>${go('products')}`, pics(take(pool))],
+    ['sand', `<h2>${t('heroTitle')}</h2><p>${t('heroSub')}</p>${go('products')}`, pics(take(pool))],
+  ].filter(Boolean);
+  slide = Math.min(slide, slides.length - 1);
+  const dir = document.dir === 'rtl' ? 100 : -100;
+  return `<section class="hero wrap" aria-roledescription="carousel" aria-label="${t('bf')}">
+    <div class="hero__window"><div class="hero__track" style="translate:${dir * slide}% 0">${slides.map(([theme, text, art], n) => `<div class="hero__slide hero__slide--${theme}" ${n !== slide ? 'inert' : ''}><div class="hero__text">${text}</div><div class="hero__art">${art}</div></div>`).join('')}</div></div>
+    ${slides.length > 1 ? `<div class="hdots">${slides.map((_, i) => `<button type="button" data-a="slide" data-i="${i}" aria-label="${i + 1} / ${slides.length}" aria-current="${i === slide}"></button>`).join('')}</div>` : ''}</section>`;
 }
+function showSlide(i) {
+  const track = $('.hero__track');
+  if (!track) return;
+  slide = (i + track.children.length) % track.children.length;
+  track.style.translate = `${(document.dir === 'rtl' ? 100 : -100) * slide}% 0`;
+  [...track.children].forEach((c, n) => { c.inert = n !== slide; });
+  $$('.hdots button').forEach((b, n) => b.setAttribute('aria-current', n === slide));
+}
+ACTIONS.slide = (el) => showSlide(+el.dataset.i);
+setInterval(() => { const h = $('.hero'); if (h && !calm() && !h.matches(':hover, :focus-within') && !document.hidden) showSlide(slide + 1); }, 6000);
+ACTIONS.sort = (el) => { view.sort = el.dataset.v; render(); };
 const deals = () => `<section class="wrap deals reveal" id="deals" aria-labelledby="deals-title">
   <header class="deals__head"><div><h2 id="deals-title">${icon('tag')}${t('deals')}</h2><p class="muted">${t('dealsSub')}</p></div>
     <div class="deals__nav"><button type="button" class="iconbtn" data-a="rail" data-dir="-1" aria-label="${t('back')}">${icon('prev')}</button><button type="button" class="iconbtn" data-a="rail" data-dir="1" aria-label="${t('browse')}">${icon('next')}</button></div></header>
@@ -135,7 +156,7 @@ function productView(p) {
       ${stock}
       ${p.sizes?.length ? `<fieldset class="sizes"><legend>${t('size')}</legend><div>${p.sizes.map((s) => `<label><input type="radio" name="size" data-size value="${esc(s)}" ${s === pdp.size ? 'checked' : ''}><span>${esc(s)}</span></label>`).join('')}</div>${pdp.error ? `<p class="error" role="alert">${t('chooseSize')}</p>` : ''}</fieldset>` : ''}
       <div class="buy">${stepper(pdp.qty, 'pdp', 'pdp-dec', 'pdp-inc', left)}
-        <button type="button" class="btn btn--grow" data-a="pdp-add" ${left <= 0 ? 'disabled' : ''}>${icon('bag')}${left <= 0 ? (p.stock <= 0 ? t('outStock') : t('maxStock')) : t('add')}</button>${heart(p, 'heart--box')}</div>
+        <button type="button" class="btn btn--grow pulse" data-a="pdp-add" ${left <= 0 ? 'disabled' : ''}>${icon('bag')}${left <= 0 ? (p.stock <= 0 ? t('outStock') : t('maxStock')) : t('add')}</button>${heart(p, 'heart--box')}</div>
       <button type="button" class="btn btn--ghost btn--wide" data-a="buy-now" ${left <= 0 ? 'disabled' : ''}>${t('buyNow')}</button>
       <ul class="perks"><li>${icon('truck')}<span>${t('shipNote')} · ${t('slideShip', { a: money(CONFIG.freeShippingThreshold) })}</span></li><li>${icon('returns')}<span>${t('returns')}</span></li><li>${icon('lock')}<span>${t('secure')}</span></li></ul>
       ${p.desc ? `<section class="about"><h2>${t('desc')}</h2><p>${esc(p.desc)}</p></section>` : ''}
