@@ -1,14 +1,22 @@
-// Everything the owner can change starts here. The owner panel (#/owner) saves edits in the browser.
+// Starting shop data. Once the owner saves in the owner app or #/owner, the shop reads from Firestore instead.
+
+// OWNER LOCK. While this list is empty, any signed-in account can open the owner tools (temporary).
+// Put the owner's email here (and in the Firestore rules' owners() list) to make them his only.
+export const OWNER_EMAILS = []
+
+// Free push alerts via ntfy.sh. The owner subscribes to this topic in the ntfy app. Keep it hard to guess.
+export const NTFY_TOPIC = 'nameshop-e949c6f5df3f'
+export const SITE_URL = 'https://plodroid.github.io/3myreda/'
+export const isOwner = (user) => !!user && (OWNER_EMAILS.length === 0 || OWNER_EMAILS.includes((user.email || '').toLowerCase()))
 
 export const defaultSettings = {
   storeName: 'Name',
   email: 'hello@example.com',
   location: 'Europe',
-  leadTime: '3–5 working days to make',
+  leadTime: '3–5 business days to make',
   shippingEUR: 4.9,
   freeShippingOverEUR: 60,
   rates: { EUR: 1, USD: 1.16, GBP: 0.87 }, // 1 EUR = x. Edit in the owner panel.
-  ownerPin: '0000',
 }
 
 // tint = background of the product tiles, ink = text and accents for that category

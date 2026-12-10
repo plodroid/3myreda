@@ -1,8 +1,9 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { myOrders } from './cloud.js'
 import { useStore } from './store.jsx'
 import { emailSignIn, emailSignUp, friendly, googleSignIn, inAppBrowser, logOut, resetPassword } from './firebase.js'
-import { press, spring } from './App.jsx'
+import { press, snappy as spring } from './App.jsx'
 
 const G = () => (
   <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
@@ -14,10 +15,11 @@ const G = () => (
 )
 
 export default function Account() {
-  const { user, orders, price } = useStore()
+  const { user, price, t } = useStore()
+  const [mine, setMine] = useState(null)
+  useEffect(() => { if (user) myOrders(user.uid).then(setMine).catch(() => setMine([])) }, [user])
   if (user === undefined) return <section className="wrap account"><span className="spinner dark" aria-label="Loading" /></section>
   if (!user) return <SignIn />
-  const mine = orders.filter((o) => o.uid === user.uid)
   return (
     <section className="wrap account">
       <motion.div className="profile" initial={{ y: 20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={spring}>
@@ -26,14 +28,14 @@ export default function Account() {
           <h1>{user.displayName ? `Hi, ${user.displayName.split(' ')[0]}` : 'Your account'}</h1>
           <p className="muted">{user.email}</p>
         </div>
-        <button className="btn btn-ghost" onClick={logOut}>Sign out</button>
+        <button className="btn btn-ghost" onClick={logOut}>{t('signOut')}</button>
       </motion.div>
-      <h2 className="sec-title">My orders</h2>
-      {mine.length === 0 ? <p className="lede">No orders yet. <a className="link" href="#/">Start shopping</a></p> : (
+      <h2 className="sec-title">{t('myOrders')}</h2>
+      {mine === null ? <span className="spinner dark" /> : mine.length === 0 ? <p className="lede"><a className="link" href="#/">{t('startShopping')}</a></p> : (
         <ul className="orders">
           {mine.map((o, i) => (
             <motion.li key={o.id} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0, transition: { ...spring, delay: i * 0.06 } }}>
-              <div><strong>Order {o.id}</strong><span className="muted small">{new Date(o.date).toLocaleDateString()} · {o.items.reduce((n, x) => n + x.qty, 0)} items</span></div>
+              <div><strong>{o.id}</strong><span className="muted small">{new Date(o.date).toLocaleDateString()} · {o.items.reduce((n, x) => n + x.qty, 0)} ×</span></div>
               <span className="muted small">{o.items.map((x) => `${x.qty} × ${x.name}`).join(', ')}</span>
               <strong>{price(o.total)}</strong>
             </motion.li>
@@ -44,7 +46,8 @@ export default function Account() {
   )
 }
 
-function SignIn() {
+export function SignIn({ noGoogle }) {
+  const { t } = useStore()
   const [mode, setMode] = useState('in') // in | up | forgot
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
@@ -66,7 +69,7 @@ function SignIn() {
     setMsg(null)
     googleSignIn().catch((er) => { if (er.code !== 'auth/popup-closed-by-user' && er.code !== 'auth/cancelled-popup-request') setMsg({ bad: true, text: friendly(er) }) })
   }
-  const title = { in: 'Sign in', up: 'Create account', forgot: 'Reset password' }[mode]
+  const title = { in: t('signIn'), up: t('createAccount'), forgot: t('forgot') }[mode]
 
   return (
     <section className="wrap auth">
@@ -76,7 +79,7 @@ function SignIn() {
         </AnimatePresence>
         {mode !== 'forgot' && (
           <div className="tabs auth-tabs" role="tablist">
-            {[['in', 'Sign in'], ['up', 'Create account']].map(([m, l]) => (
+            {[['in', t('signIn')], ['up', t('createAccount')]].map(([m, l]) => (
               <button key={m} role="tab" aria-selected={mode === m} onClick={() => { setMode(m); setMsg(null) }}>
                 {mode === m && <motion.span layoutId="auth-pill" className="tab-pill" transition={spring} />}
                 <span>{l}</span>
@@ -85,11 +88,11 @@ function SignIn() {
           </div>
         )}
 
-        {mode !== 'forgot' && (
+        {mode !== 'forgot' && !noGoogle && (
           <>
-            <motion.button className="google" onClick={google} {...press}><G /> Continue with Google</motion.button>
+            <motion.button className="google" onClick={google} {...press}><G /> {t('google')}</motion.button>
             {inAppBrowser() && <p className="muted small">Google sign-in doesn’t work inside Instagram, TikTok or Facebook. Open this page in Chrome or Safari, or use email below.</p>}
-            <div className="or"><span>or with email</span></div>
+            <div className="or"><span>{t('email')}</span></div>
           </>
         )}
 
@@ -97,27 +100,27 @@ function SignIn() {
           <AnimatePresence initial={false}>
             {mode === 'up' && (
               <motion.label key="name" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} style={{ overflow: 'hidden' }}>
-                Name<input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
+                {t('fullName')}<input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
               </motion.label>
             )}
           </AnimatePresence>
-          <label>Email<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required /></label>
+          <label>{t('email')}<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required /></label>
           <AnimatePresence initial={false}>
             {mode !== 'forgot' && (
               <motion.label key="pw" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} style={{ overflow: 'hidden' }}>
-                Password<input type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete={mode === 'up' ? 'new-password' : 'current-password'} minLength={6} required />
+                {t('password')}<input type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete={mode === 'up' ? 'new-password' : 'current-password'} minLength={6} required />
                 {mode === 'up' && <span className="muted small">At least 6 characters.</span>}
               </motion.label>
             )}
           </AnimatePresence>
-          {mode === 'in' && <button type="button" className="link small left" onClick={() => { setMode('forgot'); setMsg(null) }}>Forgot password?</button>}
+          {mode === 'in' && <button type="button" className="link small left" onClick={() => { setMode('forgot'); setMsg(null) }}>{t('forgot')}</button>}
           <AnimatePresence>
             {msg && <motion.p key={msg.text} className={msg.bad ? 'error' : 'ok'} role={msg.bad ? 'alert' : 'status'} initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0, x: msg.bad ? [0, -6, 6, -3, 3, 0] : 0 }} exit={{ opacity: 0 }}>{msg.text}</motion.p>}
           </AnimatePresence>
           <motion.button className="btn btn-full" disabled={busy} {...press}>
-            {busy ? <span className="spinner" aria-label="Working" /> : { in: 'Sign in', up: 'Create account', forgot: 'Send reset link' }[mode]}
+            {busy ? <span className="spinner" aria-label="Working" /> : { in: t('signIn'), up: t('createAccount'), forgot: 'Send reset link' }[mode]}
           </motion.button>
-          {mode === 'forgot' && <button type="button" className="link small" onClick={() => { setMode('in'); setMsg(null) }}>← Back to sign in</button>}
+          {mode === 'forgot' && <button type="button" className="link small" onClick={() => { setMode('in'); setMsg(null) }}>← {t('back')}</button>}
         </form>
       </motion.div>
     </section>

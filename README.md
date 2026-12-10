@@ -2,29 +2,41 @@
 
 Made-to-order shop for three machines: a garment printer (clothing), a universal mould printer (full-wrap prints on phone cases, earbud cases, mice, keycaps, joystick caps, watch cases) and a precision laser (metal, glass, stone and wood).
 
-Live: https://plodroid.github.io/3myreda/
+- **Website:** https://plodroid.github.io/3myreda/
+- **Owner Android app:** https://github.com/plodroid/3myreda/releases/tag/owner-app (download `shop-owner.apk`)
 
-The site opens straight into the shop: big category tabs, search, sort, recently viewed. Products are demo products with no photos: each tile shows the product name, and the product page has every colour, fit, style, size or model and the amount.
+## What's where
+| | |
+| --- | --- |
+| `app/src/data.js` | Starting products, categories, settings, **OWNER_EMAILS**, ntfy topic |
+| `app/src/i18n.js` | Shop text in 42 languages |
+| `app/src/cloud.js` | Firestore (catalogue, orders, messages, reviews) and ntfy notifications |
+| `app/src/Owner.jsx` | Owner tools, used by both `#/owner` and the Android app |
+| `owner-app/` | Capacitor wrapper for the Android app; built by `.github/workflows/owner-apk.yml` |
+| `firestore.rules` | Copy of the security rules published in the Firebase console |
 
-## Sign-in (Firebase)
-- Project `demosite-store-plod` (Firebase console, Authentication). Email/password and Google are on, and `plodroid.github.io` is an authorized domain.
-- "Continue with Google" opens a popup straight from the click, so browsers don't block it. If a browser still blocks it, the site falls back to a full-page redirect.
-- Google itself refuses sign-in inside in-app browsers (Instagram, TikTok…); the page says so there.
-- Forgot password sends Firebase's reset email.
-- A new domain (your own .com) must be added in Authentication → Settings → Authorized domains.
+## Firebase (project `demosite-store-plod`)
+- **Authentication:** email/password and Google. `plodroid.github.io` is an authorized domain. Add the shop's own domain there if it gets one.
+- **Firestore** (Europe, `eur3`):
+  - `config/shop` holds categories, settings and products.
+  - `products/{id}` holds each product photo.
+  - `orders`, `messages` and `reviews` are what customers send.
 
-## Checkout
-Demo only: details, delivery and a test card (4242 4242 4242 4242, already filled). Nothing is charged, nothing is sent, card details are never saved. Orders show under Account → My orders on that browser.
+## Locking the owner tools to one person
+For now any signed-in account can open the owner tools, and any signed-in account can read orders and messages. To lock both to the owner:
+1. In `app/src/data.js`, set `OWNER_EMAILS = ['his@email.com']`, run `npm run build` and commit. Signed in with that email, the site then shows an "Edit shop" button.
+2. In the Firebase console, go to Firestore → Rules and change `function owners() { return []; }` to `return ['his@email.com'];`, then publish.
+
+## Push notifications (free)
+These use [ntfy](https://ntfy.sh): no account and no cost. The owner installs the ntfy app and subscribes to the topic in `data.js` (the owner app has a button for it). New orders, messages and reviews send a short notification with the shop icon. The details stay in the owner app's inbox.
 
 ## Build
-Source is in `app/`. The build is written to the repo root (`index.html` + `build/`) so GitHub Pages serves it from `main`. After any change:
-
 ```bash
 npm install
-npm run build
-node tests/check.mjs
+npm run build          # website: writes index.html + build/ at the repo root (GitHub Pages serves main)
+node tests/check.mjs   # translations complete, options parser
 ```
-then commit everything.
+Pushing to `main` also rebuilds the Android app and updates the `owner-app` release.
 
-## Owner panel
-`#/owner`, PIN `0000`. Edit products, colours, options (one per line, `Size: S, M, L`; brand lists as `Model: Apple / iPhone 16, Samsung / Galaxy S25`), stock and prices. Edits are saved in that browser; download a backup and paste it into `app/src/data.js` to publish them.
+## Checkout
+This is a demo: no money is taken. The test card `4242 4242 4242 4242` is pre-filled and is the only card it accepts. Orders still reach the owner's inbox.

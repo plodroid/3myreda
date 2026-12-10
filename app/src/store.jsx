@@ -1,6 +1,8 @@
-import { createContext, useContext, useEffect, useState } from 'react'
-import { defaultProducts, defaultSettings } from './data.js'
+import { createContext, useContext, useEffect, useMemo, useState } from 'react'
+import { categories as defaultCategories, defaultProducts, defaultSettings } from './data.js'
 import { onUser } from './firebase.js'
+import { listenImages, listenShop } from './cloud.js'
+import { LANGS, guessLang, translator } from './i18n.js'
 
 const Ctx = createContext(null)
 export const useStore = () => useContext(Ctx)
@@ -17,26 +19,36 @@ function usePersisted(key, fallback) {
 export const symbols = { EUR: '€', USD: '$', GBP: '£' }
 export const go = (path) => { location.hash = '#/' + path }
 
-// ponytail: shop data is per-browser (localStorage). Owner edits show to everyone only once
-// they are pasted into data.js or synced through Firestore.
 export function StoreProvider({ children }) {
-  const [products, setProducts] = usePersisted('ns3.products', defaultProducts)
-  const [settings, setSettings] = usePersisted('ns3.settings', defaultSettings)
+  const [shop, setShop] = useState(null) // shared catalogue from Firestore, null = use defaults
+  const [images, setImages] = useState({})
   const [cart, setCart] = usePersisted('ns3.cart', [])
   const [recent, setRecent] = usePersisted('ns3.recent', [])
-  const [orders, setOrders] = usePersisted('ns3.orders', [])
   const [currency, setCurrency] = usePersisted('ns.currency', 'EUR')
+  const [lang, setLang] = usePersisted('ns.lang', guessLang())
   const [query, setQuery] = useState('')
   const [cartOpen, setCartOpen] = useState(false)
   const [toast, setToast] = useState(null)
   const [user, setUser] = useState(undefined) // undefined = still checking
   useEffect(() => onUser((u) => setUser(u || null)), [])
+  useEffect(() => listenShop(setShop), [])
+  useEffect(() => listenImages(setImages), [])
+  useEffect(() => {
+    const l = LANGS[lang] ? lang : 'en'
+    document.documentElement.lang = l
+    document.documentElement.dir = LANGS[l][2] ? 'rtl' : 'ltr'
+  }, [lang])
 
-  const s = { ...defaultSettings, ...settings, rates: { ...defaultSettings.rates, ...settings.rates } }
+  const t = useMemo(() => translator(lang), [lang])
+  const products = useMemo(() => (shop?.products || defaultProducts).map((p) => ({ ...p, image: images[p.id] || '' })), [shop, images])
+  const categories = shop?.categories || defaultCategories
+  const s = { ...defaultSettings, ...(shop?.settings || {}), rates: { ...defaultSettings.rates, ...(shop?.settings?.rates || {}) } }
+  // category names are translated unless the owner renamed them
+  const catName = (c) => { const d = defaultCategories.find((x) => x.id === c.id); return d && d.name === c.name ? t(c.id) : c.name }
 
   const price = (eur) => {
     const v = eur * (s.rates[currency] || 1)
-    return new Intl.NumberFormat(currency === 'GBP' ? 'en-GB' : currency === 'USD' ? 'en-US' : 'en-IE',
+    return new Intl.NumberFormat(lang === 'en' ? (currency === 'GBP' ? 'en-GB' : currency === 'USD' ? 'en-US' : 'en-IE') : lang,
       { style: 'currency', currency, minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 }).format(v)
   }
 
@@ -47,20 +59,20 @@ export function StoreProvider({ children }) {
       return hit ? c.map((l) => (l.key === key ? { ...l, qty: l.qty + item.qty } : l)) : [...c, { ...item, key }]
     })
     setToast({ name: item.name, n: Date.now() })
-    setTimeout(() => setToast((t) => (t && Date.now() - t.n > 2000 ? null : t)), 2300)
+    setTimeout(() => setToast((x) => (x && Date.now() - x.n > 2000 ? null : x)), 2300)
   }
   const setQty = (key, qty) => setCart((c) => (qty < 1 ? c.filter((l) => l.key !== key) : c.map((l) => (l.key === key ? { ...l, qty } : l))))
   const viewed = (id) => setRecent((r) => [id, ...r.filter((x) => x !== id)].slice(0, 10))
 
   const unit = (p) => (p.salePriceEUR ?? p.priceEUR)
   const lines = cart.map((l) => ({ ...l, p: products.find((p) => p.id === l.id) })).filter((l) => l.p)
-  const subtotal = lines.reduce((t, l) => t + unit(l.p) * l.qty, 0)
+  const subtotal = lines.reduce((sum, l) => sum + unit(l.p) * l.qty, 0)
   const shipping = lines.length === 0 || subtotal >= s.freeShippingOverEUR ? 0 : s.shippingEUR
 
   return (
     <Ctx.Provider value={{
-      products, setProducts, settings: s, setSettings, cart, setCart, lines, addToCart, setQty,
-      recent, viewed, orders, setOrders, user, query, setQuery,
+      shop, products, categories, catName, settings: s, cart, setCart, lines, addToCart, setQty,
+      recent, viewed, user, query, setQuery, lang, setLang, t,
       currency, setCurrency, price, unit, subtotal, shipping, cartOpen, setCartOpen, toast,
     }}>
       {children}

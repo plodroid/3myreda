@@ -1,22 +1,23 @@
 import { AnimatePresence, LayoutGroup, motion, useMotionValue, useSpring, useTransform } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { go, useStore } from './store.jsx'
-import { categories } from './data.js'
-import { fly, press, snappy, spring } from './App.jsx'
+import { addReview, listenReviews } from './cloud.js'
+import { ease, fly, Icon, icons, press, smooth, snappy } from './App.jsx'
 
-const catOf = (p) => categories.find((c) => c.id === p.category) || categories[0]
 export const lum = (hex = '#000') => {
   const n = parseInt(hex.slice(1), 16)
   return (0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255
 }
 const inkOn = (hex) => (lum(hex) > 0.6 ? '#1d1d1f' : '#ffffff')
 const optionCount = (p) => (p.options || []).reduce((t, o) => t * (o.groups ? Object.values(o.groups).flat().length : o.values.length), p.colours?.length || 1)
+const useCat = (p) => { const { categories } = useStore(); return categories.find((c) => c.id === p.category) || categories[0] }
 
-// No product photos: the tile is the product's name on its category colour,
-// or on the chosen colour when one is picked (product page, basket).
+// The product's photo if the owner added one, otherwise its name on the category colour
+// (or on the chosen colour on the product page and in the basket).
 export function Tile({ p, c, small, big }) {
-  const cat = catOf(p)
+  const cat = useCat(p)
   const col = c != null ? p.colours?.[c] : null
+  if (p.image) return <div className={`tile tile-img${small ? ' tile-sm' : ''}`}><img src={p.image} alt={p.name} loading="lazy" /></div>
   const bg = col ? col.hex : cat.tint
   const fg = col ? inkOn(col.hex) : cat.ink
   return (
@@ -40,10 +41,11 @@ export function Price({ p }) {
 }
 
 export function ProductCard({ p }) {
+  const { t } = useStore()
   const ref = useRef(null)
   const mx = useMotionValue(0), my = useMotionValue(0)
-  const rx = useSpring(useTransform(my, [-0.5, 0.5], [8, -8]), { stiffness: 300, damping: 20 })
-  const ry = useSpring(useTransform(mx, [-0.5, 0.5], [-10, 10]), { stiffness: 300, damping: 20 })
+  const rx = useSpring(useTransform(my, [-0.5, 0.5], [6, -6]), { stiffness: 250, damping: 22 })
+  const ry = useSpring(useTransform(mx, [-0.5, 0.5], [-7, 7]), { stiffness: 250, damping: 22 })
   const move = (e) => {
     if (e.pointerType !== 'mouse') return
     const r = ref.current.getBoundingClientRect()
@@ -52,30 +54,56 @@ export function ProductCard({ p }) {
   const leave = () => { mx.set(0); my.set(0) }
   return (
     <motion.a href={`#/p/${p.id}`} className="card" ref={ref} onPointerMove={move} onPointerLeave={leave}
-      style={{ rotateX: rx, rotateY: ry, transformPerspective: 900 }} whileHover={{ y: -6 }} whileTap={{ scale: 0.96 }} transition={spring}>
+      style={{ rotateX: rx, rotateY: ry, transformPerspective: 900 }} whileHover={{ y: -4 }} whileTap={{ scale: 0.98 }} transition={snappy}>
       <div className="card-art">
         <Tile p={p} />
-        {p.salePriceEUR != null && <motion.span className="tag" initial={{ rotate: -12, scale: 0 }} animate={{ rotate: -6, scale: 1 }} transition={{ type: 'spring', bounce: 0.6, delay: 0.2 }}>Sale</motion.span>}
+        {p.salePriceEUR != null && <span className="tag">Sale</span>}
         {p.stock === 0 && <span className="tag tag-dark">Sold out</span>}
       </div>
       <div className="card-info">
         <h3>{p.name}</h3>
         <Price p={p} />
       </div>
-      <p className="card-sub">{p.colours.length} colours · {optionCount(p).toLocaleString('en')} options</p>
+      <p className="card-sub">{t('colours', { n: p.colours.length })} · {t('options', { n: optionCount(p).toLocaleString() })}</p>
     </motion.a>
   )
 }
 
-const sorts = [['popular', 'Popular'], ['low', 'Price: low to high'], ['high', 'Price: high to low'], ['az', 'A–Z']]
+function Search() {
+  const { query, setQuery, t } = useStore()
+  const [open, setOpen] = useState(!!query)
+  const input = useRef(null)
+  useEffect(() => { if (open) input.current?.focus() }, [open])
+  return (
+    <motion.div className={`search ${open ? 'open' : ''}`} layout transition={snappy}>
+      <motion.button layout="position" className="icon-btn" aria-label={t('search')} onClick={() => setOpen(true)} whileTap={{ scale: 0.9 }}>
+        <Icon d={icons.search} size={18} />
+      </motion.button>
+      <AnimatePresence>
+        {open && (
+          <motion.input key="q" ref={input} type="search" placeholder={t('search')} value={query} aria-label={t('search')}
+            initial={{ opacity: 0, width: 0 }} animate={{ opacity: 1, width: 'var(--search-w)' }} exit={{ opacity: 0, width: 0 }} transition={snappy}
+            onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && (setQuery(''), setOpen(false))}
+            onBlur={() => !query && setOpen(false)} />
+        )}
+      </AnimatePresence>
+      {open && query && (
+        <motion.button className="icon-btn small-x" aria-label={t('clear')} initial={{ opacity: 0 }} animate={{ opacity: 1 }}
+          onClick={() => { setQuery(''); input.current?.focus() }}><Icon d={icons.x} size={15} /></motion.button>
+      )}
+    </motion.div>
+  )
+}
+
+const sorts = [['popular', 'popular'], ['low', 'lowHigh'], ['high', 'highLow'], ['az', 'az']]
 
 export function Shop({ cat }) {
-  const { products, query, setQuery, recent } = useStore()
+  const { products, categories, catName, query, setQuery, recent, t } = useStore()
   const [sort, setSort] = useState('popular')
   const active = categories.find((c) => c.id === cat)
   const list = useMemo(() => {
     const q = query.trim().toLowerCase()
-    let l = products.filter((p) => (!cat || p.category === cat) && (!q || (p.name + ' ' + p.description + ' ' + catOf(p).name).toLowerCase().includes(q)))
+    let l = products.filter((p) => (!cat || p.category === cat) && (!q || (p.name + ' ' + p.description).toLowerCase().includes(q)))
     const u = (p) => p.salePriceEUR ?? p.priceEUR
     if (sort === 'low') l = [...l].sort((a, b) => u(a) - u(b))
     if (sort === 'high') l = [...l].sort((a, b) => u(b) - u(a))
@@ -84,65 +112,59 @@ export function Shop({ cat }) {
     return l
   }, [products, cat, sort, query])
   const seen = recent.map((id) => products.find((p) => p.id === id)).filter(Boolean)
-  const tabs = [{ id: '', name: 'Everything', ink: '#1d1d1f', tint: '#ececf0' }, ...categories]
+  const tabs = [{ id: '', name: t('all') }, ...categories.map((c) => ({ ...c, name: catName(c) }))]
 
   return (
     <section className="wrap shop">
-      <div className="cat-tabs" role="tablist" aria-label="Categories">
+      <div className="shop-head">
+        <h1>{active ? catName(active) : t('shopAll')}</h1>
+        <p className="lede">{active ? active.blurb : t('lede')}</p>
+      </div>
+
+      <nav className="cats" aria-label="Categories">
         <LayoutGroup id="cats">
           {tabs.map((c) => {
             const on = (cat || '') === c.id
-            const n = c.id ? products.filter((p) => p.category === c.id).length : products.length
             return (
-              <motion.button key={c.id || 'all'} role="tab" aria-selected={on} className="cat-tab" style={{ '--ink': c.ink, '--tint': c.tint }}
-                onClick={() => go(c.id ? 'c/' + c.id : '')} whileHover={{ y: -3 }} whileTap={{ scale: 0.95 }} transition={spring}>
-                {on && <motion.span layoutId="cat-pill" className="cat-pill" transition={{ type: 'spring', bounce: 0.3, duration: 0.55 }} />}
-                <span className="cat-tab-name">{c.name}</span>
-                <span className="cat-tab-n">{n}</span>
-              </motion.button>
+              <button key={c.id || 'all'} aria-current={on ? 'page' : undefined} className="cat" onClick={() => go(c.id ? 'c/' + c.id : '')}>
+                {on && <motion.span layoutId="cat-pill" className="cat-pill" transition={snappy} />}
+                {c.tint && <i className="cat-dot" style={{ background: c.ink }} />}
+                <span>{c.name}</span>
+              </button>
             )
           })}
         </LayoutGroup>
-      </div>
-
-      <div className="shop-head">
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div key={(cat || 'all') + (query ? 'q' : '')} initial={{ opacity: 0, x: -30 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 30 }} transition={spring}>
-            <h1>{query ? `Results for “${query}”` : active ? active.name : 'Shop everything'}</h1>
-            <p className="lede">{active ? `${active.blurb} Made on the ${active.machine.toLowerCase()}.` : 'Clothing printed to order, full-wrap printed cases and laser-engraved pieces. Pick a product to choose every colour and option.'}</p>
-          </motion.div>
-        </AnimatePresence>
-      </div>
+      </nav>
 
       <div className="toolbar">
         <div className="sorts" role="radiogroup" aria-label="Sort">
-          {sorts.map(([id, l]) => (
+          {sorts.map(([id, key]) => (
             <button key={id} role="radio" aria-checked={sort === id} onClick={() => setSort(id)}>
-              {sort === id && <motion.span layoutId="sort-pill" className="sort-pill" transition={spring} />}
-              <span>{l}</span>
+              {sort === id && <motion.span layoutId="sort-pill" className="sort-pill" transition={snappy} />}
+              <span>{t(key)}</span>
             </button>
           ))}
         </div>
-        <motion.span key={list.length + cat + query} className="count muted" initial={{ y: 8, opacity: 0 }} animate={{ y: 0, opacity: 1 }}>{list.length} products</motion.span>
+        <Search />
+        <span className="count muted">{t('products', { n: list.length })}</span>
       </div>
 
-      <motion.div className="grid" layout>
-        <AnimatePresence mode="popLayout">
+      <div className="grid">
+        <AnimatePresence mode="popLayout" initial={false}>
           {list.map((p, i) => (
-            <motion.div key={p.id} layout
-              initial={{ opacity: 0, y: 50, scale: 0.85, rotate: i % 2 ? 3 : -3 }}
-              animate={{ opacity: 1, y: 0, scale: 1, rotate: 0, transition: { type: 'spring', bounce: 0.35, duration: 0.65, delay: Math.min(i, 10) * 0.045 } }}
-              exit={{ opacity: 0, scale: 0.7, y: -20, transition: { duration: 0.2 } }} transition={spring}>
+            <motion.div key={p.id} layout="position"
+              initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0, transition: { duration: 0.35, ease, delay: Math.min(i, 8) * 0.025 } }}
+              exit={{ opacity: 0, transition: { duration: 0.15 } }} transition={{ layout: { duration: 0.45, ease } }}>
               <ProductCard p={p} />
             </motion.div>
           ))}
         </AnimatePresence>
-      </motion.div>
+      </div>
       {list.length === 0 && (
-        <motion.div className="empty" initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}>
-          <p>Nothing matches “{query}”.</p>
-          <button className="btn btn-ghost" onClick={() => setQuery('')}>Clear search</button>
-        </motion.div>
+        <div className="empty">
+          <p>{t('noMatch')}</p>
+          <button className="btn btn-ghost" onClick={() => setQuery('')}>{t('clear')}</button>
+        </div>
       )}
 
       {seen.length > 0 && <Recent list={seen} />}
@@ -151,18 +173,13 @@ export function Shop({ cat }) {
 }
 
 function Recent({ list, skip }) {
+  const { t } = useStore()
   const l = list.filter((p) => p.id !== skip)
   if (!l.length) return null
   return (
     <section className="section" aria-labelledby="recent">
-      <h2 id="recent" className="sec-title">Recently viewed</h2>
-      <div className="rail">
-        {l.map((p, i) => (
-          <motion.div key={p.id} className="rail-item" initial={{ opacity: 0, x: 40 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true }} transition={{ ...spring, delay: i * 0.05 }}>
-            <ProductCard p={p} />
-          </motion.div>
-        ))}
-      </div>
+      <h2 id="recent" className="sec-title">{t('recent')}</h2>
+      <div className="rail">{l.map((p) => <div key={p.id} className="rail-item"><ProductCard p={p} /></div>)}</div>
     </section>
   )
 }
@@ -172,7 +189,7 @@ function Choice({ o, value, set, bad }) {
   if (o.groups || all.length > 8) return (
     <div className="select-wrap">
       <select className="opt-select" value={value || ''} onChange={(e) => set(e.target.value)} aria-invalid={bad || undefined} aria-label={o.label}>
-        <option value="" disabled>Choose {o.label.toLowerCase()}</option>
+        <option value="" disabled>— {o.label} —</option>
         {o.groups
           ? Object.entries(o.groups).map(([g, vals]) => <optgroup key={g} label={g}>{vals.map((v) => <option key={v}>{v}</option>)}</optgroup>)
           : all.map((v) => <option key={v}>{v}</option>)}
@@ -182,27 +199,27 @@ function Choice({ o, value, set, bad }) {
   return (
     <div className="pills" role="radiogroup" aria-label={o.label}>
       {all.map((v) => (
-        <motion.button key={v} type="button" role="radio" aria-checked={value === v} onClick={() => set(v)} whileTap={{ scale: 0.9 }}>
-          {value === v && <motion.span layoutId={'opt-' + o.label} className="pill-on" transition={{ type: 'spring', bounce: 0.35, duration: 0.45 }} />}
+        <button key={v} type="button" role="radio" aria-checked={value === v} onClick={() => set(v)}>
+          {value === v && <motion.span layoutId={'opt-' + o.label} className="pill-on" transition={snappy} />}
           <span>{v}</span>
-        </motion.button>
+        </button>
       ))}
     </div>
   )
 }
 
 export function Product({ id }) {
-  const { products, addToCart, settings, price, unit, viewed, recent } = useStore()
+  const { products, addToCart, settings, price, unit, viewed, recent, catName, t } = useStore()
   const p = products.find((x) => x.id === id)
   const [c, setC] = useState(0)
   const [picked, setPicked] = useState({})
   const [qty, setQty] = useState(1)
   const [missing, setMissing] = useState(null)
   const btn = useRef(null)
+  const cat = useCat(p || { category: '' })
   useEffect(() => { if (p) viewed(p.id) }, [id]) // eslint-disable-line
-  if (!p) return <section className="wrap shop"><h1>Not found</h1><p className="lede">This product was removed. <a className="link" href="#/">Back to the shop</a></p></section>
+  if (!p) return <section className="wrap shop"><h1>Not found</h1><p className="lede"><a className="link" href="#/">{t('keepShopping')}</a></p></section>
 
-  const cat = catOf(p)
   const opts = p.options || []
   const related = products.filter((x) => x.category === p.category && x.id !== p.id).slice(0, 4)
   const seen = recent.map((r) => products.find((x) => x.id === r)).filter(Boolean)
@@ -217,30 +234,30 @@ export function Product({ id }) {
     <>
       <section className="wrap pdp" style={{ '--tint': cat.tint }}>
         <div className="pdp-media">
-          <motion.div className="pdp-art" initial={{ scale: 0.9, rotate: -2 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', bounce: 0.35, duration: 0.7 }}>
+          <div className="pdp-art">
             <Tile p={p} c={c} big />
-            <AnimatePresence mode="popLayout">
-              <motion.span key={c} className="pdp-colour-name" initial={{ y: 20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -20, opacity: 0 }} transition={spring}
-                style={{ color: inkOn(p.colours[c]?.hex) }}>{p.colours[c]?.name}</motion.span>
-            </AnimatePresence>
-          </motion.div>
+            {!p.image && (
+              <AnimatePresence mode="popLayout">
+                <motion.span key={c} className="pdp-colour-name" initial={{ y: 10, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -10, opacity: 0 }} transition={smooth}
+                  style={{ color: inkOn(p.colours[c]?.hex) }}>{p.colours[c]?.name}</motion.span>
+              </AnimatePresence>
+            )}
+          </div>
         </div>
 
         <div className="pdp-info">
-          <a className="crumb" href={`#/c/${p.category}`}>← {cat.name}</a>
+          <a className="crumb" href={`#/c/${p.category}`}>← {catName(cat)}</a>
           <h1>{p.name}</h1>
           <p className="pdp-price"><Price p={p} /></p>
           <p>{p.description}</p>
 
           <fieldset>
-            <legend>Colour <span className="muted">{p.colours[c]?.name}</span></legend>
-            <div className="swatches" role="radiogroup" aria-label="Colour">
+            <legend>{t('colour')} <span className="muted">{p.colours[c]?.name}</span></legend>
+            <div className="swatches" role="radiogroup" aria-label={t('colour')}>
               {p.colours.map((col, i) => (
                 <motion.button key={i} type="button" role="radio" aria-checked={c === i} aria-label={col.name} title={col.name}
-                  className="swatch" style={{ background: col.hex }} onClick={() => setC(i)}
-                  initial={{ scale: 0 }} animate={{ scale: 1, transition: { type: 'spring', bounce: 0.5, delay: 0.15 + i * 0.03 } }}
-                  whileHover={{ scale: 1.15, y: -2 }} whileTap={{ scale: 0.85 }}>
-                  {c === i && <motion.span layoutId="sw" className="swatch-ring" transition={{ type: 'spring', bounce: 0.4, duration: 0.45 }} />}
+                  className="swatch" style={{ background: col.hex }} onClick={() => setC(i)} whileHover={{ scale: 1.08 }} whileTap={{ scale: 0.92 }}>
+                  {c === i && <motion.span layoutId="sw" className="swatch-ring" transition={snappy} />}
                 </motion.button>
               ))}
             </div>
@@ -248,43 +265,108 @@ export function Product({ id }) {
 
           {opts.map((o) => (
             <motion.fieldset id={'opt-' + o.label} key={o.label + (missing?.label === o.label ? missing.n : '')}
-              animate={{ x: missing?.label === o.label ? [0, -10, 10, -6, 6, 0] : 0 }} transition={{ duration: 0.4 }}>
-              <legend>{o.label} <AnimatePresence>{missing?.label === o.label && <motion.span className="error-inline" initial={{ opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }}>Choose one</motion.span>}</AnimatePresence></legend>
+              animate={{ x: missing?.label === o.label ? [0, -6, 6, -3, 3, 0] : 0 }} transition={{ duration: 0.35 }}>
+              <legend>{o.label} {missing?.label === o.label && <span className="error-inline">{t('choose')}</span>}</legend>
               <Choice o={o} value={picked[o.label]} bad={missing?.label === o.label} set={(v) => { setPicked({ ...picked, [o.label]: v }); setMissing(null) }} />
             </motion.fieldset>
           ))}
 
           <fieldset>
-            <legend>Amount</legend>
+            <legend>{t('amount')}</legend>
             <div className="buy">
               <div className="stepper big">
-                <motion.button onClick={() => setQty(Math.max(1, qty - 1))} aria-label="One less" whileTap={{ scale: 0.8 }}>−</motion.button>
-                <AnimatePresence mode="popLayout" initial={false}>
-                  <motion.span key={qty} initial={{ y: -14, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 14, opacity: 0 }} transition={snappy} aria-live="polite">{qty}</motion.span>
-                </AnimatePresence>
-                <motion.button onClick={() => setQty(qty + 1)} aria-label="One more" whileTap={{ scale: 0.8 }}>+</motion.button>
+                <button onClick={() => setQty(Math.max(1, qty - 1))} aria-label="−1">−</button>
+                <span aria-live="polite">{qty}</span>
+                <button onClick={() => setQty(qty + 1)} aria-label="+1">+</button>
               </div>
               <motion.button ref={btn} className="btn btn-grow" onClick={add} disabled={p.stock === 0} {...press}>
-                {p.stock === 0 ? 'Sold out' : <>Add to basket · <AnimatePresence mode="popLayout" initial={false}><motion.span key={qty} initial={{ y: 10, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -10, opacity: 0 }}>{price(unit(p) * qty)}</motion.span></AnimatePresence></>}
+                {p.stock === 0 ? 'Sold out' : `${t('add')} · ${price(unit(p) * qty)}`}
               </motion.button>
             </div>
           </fieldset>
 
           <dl className="facts">
-            <div><dt>Made on</dt><dd>The {cat.machine.toLowerCase()}</dd></div>
-            <div><dt>Making time</dt><dd>{settings.leadTime}</dd></div>
-            <div><dt>Shipping</dt><dd>{price(settings.shippingEUR)}, free over {price(settings.freeShippingOverEUR)}</dd></div>
+            <div><dt>{t('makingTime')}</dt><dd>{settings.leadTime}</dd></div>
+            <div><dt>{t('shipping')}</dt><dd>{price(settings.shippingEUR)} · {t('freeOver', { x: price(settings.freeShippingOverEUR) })}</dd></div>
           </dl>
         </div>
       </section>
 
+      <Reviews p={p} />
+
       {related.length > 0 && (
         <section className="section wrap" aria-labelledby="rel">
-          <h2 id="rel" className="sec-title">More {cat.name.toLowerCase()}</h2>
+          <h2 id="rel" className="sec-title">{t('more')}</h2>
           <div className="grid">{related.map((r) => <ProductCard key={r.id} p={r} />)}</div>
         </section>
       )}
       <div className="wrap"><Recent list={seen} skip={p.id} /></div>
     </>
+  )
+}
+
+const Stars = ({ n, size = 16 }) => (
+  <span className="stars" aria-label={`${n} / 5`}>{[1, 2, 3, 4, 5].map((i) => (
+    <svg key={i} width={size} height={size} viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3 6.1 20.6l1.3-6.6L2.5 9.4l6.6-.8z" fill={i <= Math.round(n) ? '#f5a524' : '#dcdce1'} /></svg>
+  ))}</span>
+)
+
+function Reviews({ p }) {
+  const { user, t } = useStore()
+  const [list, setList] = useState([])
+  const [open, setOpen] = useState(false)
+  const [rating, setRating] = useState(5)
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  useEffect(() => listenReviews(p.id, setList), [p.id])
+  const avg = list.length ? list.reduce((a, r) => a + r.rating, 0) / list.length : 0
+  const send = async (e) => {
+    e.preventDefault()
+    if (!text.trim()) return
+    setBusy(true); setErr('')
+    try {
+      await addReview({ productId: p.id, productName: p.name, rating, text: text.trim().slice(0, 900), name: user.displayName || user.email.split('@')[0] })
+      setText(''); setOpen(false)
+    } catch { setErr('Couldn’t post the review. Try again.') }
+    setBusy(false)
+  }
+  return (
+    <section className="section wrap reviews" aria-labelledby="rev">
+      <div className="rev-head">
+        <h2 id="rev" className="sec-title">{t('reviews')}</h2>
+        {list.length > 0 && <span className="rev-avg"><Stars n={avg} size={18} /> {avg.toFixed(1)} · {list.length}</span>}
+        <div className="rev-action">
+          {user ? <button className="btn btn-ghost" onClick={() => setOpen(!open)}>{t('writeReview')}</button>
+            : <a className="btn btn-ghost" href="#/account">{t('signToReview')}</a>}
+        </div>
+      </div>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.form className="rev-form editor" onSubmit={send} initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={smooth} style={{ overflow: 'hidden' }}>
+            <div className="rate" role="radiogroup" aria-label="Rating">
+              {[1, 2, 3, 4, 5].map((i) => (
+                <button key={i} type="button" role="radio" aria-checked={rating === i} aria-label={`${i}`} onClick={() => setRating(i)}>
+                  <svg width="28" height="28" viewBox="0 0 24 24"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3 6.1 20.6l1.3-6.6L2.5 9.4l6.6-.8z" fill={i <= rating ? '#f5a524' : '#dcdce1'} /></svg>
+                </button>
+              ))}
+            </div>
+            <textarea rows="3" value={text} onChange={(e) => setText(e.target.value)} maxLength={900} aria-label={t('writeReview')} />
+            {err && <p className="error">{err}</p>}
+            <div><button className="btn" disabled={busy}>{busy ? <span className="spinner" /> : t('sendMessage')}</button></div>
+          </motion.form>
+        )}
+      </AnimatePresence>
+      {list.length === 0 ? <p className="muted">{t('noReviews')}</p> : (
+        <ul className="rev-list">
+          {list.map((r) => (
+            <li key={r.id}>
+              <div className="rev-top"><strong>{r.name}</strong><Stars n={r.rating} /><span className="muted small">{new Date(r.date).toLocaleDateString()}</span></div>
+              <p>{r.text}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   )
 }

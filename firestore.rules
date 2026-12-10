@@ -1,0 +1,36 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // OWNER LOCK: put the owner's email in this list, e.g. ['owner@example.com'].
+    // While the list is empty, ANY signed-in account counts as owner (temporary).
+    function owners() { return []; }
+    function isOwner() {
+      return request.auth != null && (owners().size() == 0 || request.auth.token.email in owners());
+    }
+
+    match /config/{doc} {
+      allow read: if true;
+      allow write: if isOwner();
+    }
+    match /products/{id} {
+      allow read: if true;
+      allow write: if isOwner();
+    }
+    match /orders/{id} {
+      allow create: if request.resource.data.total is number && request.resource.data.items is list;
+      allow read: if isOwner() || (request.auth != null && resource.data.uid == request.auth.uid);
+      allow update, delete: if isOwner();
+    }
+    match /messages/{id} {
+      allow create: if request.resource.data.text is string && request.resource.data.text.size() < 3000;
+      allow read, update, delete: if isOwner();
+    }
+    match /reviews/{id} {
+      allow read: if true;
+      allow create: if request.auth != null && request.resource.data.uid == request.auth.uid
+        && request.resource.data.rating is int && request.resource.data.rating >= 1 && request.resource.data.rating <= 5
+        && request.resource.data.text is string && request.resource.data.text.size() < 1000;
+      allow delete: if isOwner() || (request.auth != null && resource.data.uid == request.auth.uid);
+    }
+  }
+}

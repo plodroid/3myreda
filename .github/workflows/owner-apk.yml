@@ -1,0 +1,46 @@
+name: Build owner Android app
+on:
+  push:
+    branches: [main]
+    paths: ['app/**', 'owner-app/**', 'vite.owner.config.js', 'package*.json', '.github/workflows/owner-apk.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - name: Build the owner web app
+        run: |
+          npm ci
+          npx vite build --config vite.owner.config.js
+          mv owner-app/www/owner.html owner-app/www/index.html
+      - name: Make the Android project
+        working-directory: owner-app
+        run: |
+          npm install
+          npx cap add android
+          npx @capacitor/assets generate --android --iconBackgroundColor '#1d1d1f' --splashBackgroundColor '#fbfbfd' || echo "icon generation skipped"
+          npx cap sync android
+      - name: Build APK
+        working-directory: owner-app/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk ../../shop-owner.apk
+      - name: Publish to the "owner-app" release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: owner-app
+          name: Shop owner app (Android)
+          body: |
+            Download **shop-owner.apk** below and open it on the Android phone to install.
+            Android asks to allow installing apps from this source the first time.
+            Built automatically from the latest code on main.
+          files: shop-owner.apk
+          make_latest: true
