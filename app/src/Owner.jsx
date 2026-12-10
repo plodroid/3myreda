@@ -1,11 +1,10 @@
 import { AnimatePresence, motion, Reorder } from 'motion/react'
 import { useState } from 'react'
 import { useStore } from './store.jsx'
-import { categories, defaultProducts, defaultSettings } from './data.js'
-import { Picture } from './Shop.jsx'
+import { categories, defaultProducts, defaultSettings, optionsToText, textToOptions } from './data.js'
+import { Tile } from './Shop.jsx'
 import { press, spring } from './App.jsx'
 
-const arts = ['phonecase', 'earpods', 'pendant', 'acrylic']
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'product'
 
 // ponytail: the PIN only hides the panel from casual visitors; it is not security.
@@ -61,7 +60,7 @@ function Products() {
   const [filter, setFilter] = useState('')
   const list = filter ? products.filter((p) => p.category === filter) : products
   const patch = (id, ch) => setProducts((ps) => ps.map((p) => (p.id === id ? { ...p, ...ch } : p)))
-  const blank = { id: '', name: '', category: 'clothing', art: 'phonecase', priceEUR: 20, salePriceEUR: null, description: '', colours: [{ name: 'Black', hex: '#1d1d1f', img: '' }], options: [{ label: 'Size', values: ['S', 'M', 'L', 'XL'] }], print: null, personalise: 'Your text', stock: 10, featured: false }
+  const blank = { id: '', name: '', category: 'clothing', priceEUR: 20, salePriceEUR: null, sold: 0, description: '', colours: [{ name: 'Black', hex: '#1d1d1f' }], options: [{ label: 'Size', values: ['S', 'M', 'L', 'XL'] }], stock: 10, featured: false }
 
   return (
     <>
@@ -76,7 +75,7 @@ function Products() {
       <Reorder.Group axis="y" values={list} onReorder={(o) => setProducts(filter ? [...o, ...products.filter((p) => p.category !== filter)] : o)} className="rows">
         {list.map((p) => (
           <Reorder.Item key={p.id} value={p} className="orow" whileDrag={{ scale: 1.02, boxShadow: '0 12px 30px rgba(0,0,0,.12)' }}>
-            <div className="orow-art"><Picture p={p} /></div>
+            <div className="orow-art"><Tile p={p} small /></div>
             <div className="orow-main">
               <strong>{p.name}</strong>
               <span className="muted small">{categories.find((c) => c.id === p.category)?.name} · {price(p.salePriceEUR ?? p.priceEUR)}{p.salePriceEUR != null && ' (sale)'}</span>
@@ -101,27 +100,12 @@ function Editor({ initial, onClose }) {
   const { products, setProducts } = useStore()
   const [p, setP] = useState({ ...initial })
   const [err, setErr] = useState('')
-  const [optText, setOptText] = useState(() => (initial.options || []).map((x) => `${x.label}: ${x.values.join(', ')}`).join('\n'))
+  const [optText, setOptText] = useState(() => optionsToText(initial.options))
   const isNew = !initial.id
   const set = (k) => (e) => setP({ ...p, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value })
   const list = (k) => (e) => setP({ ...p, [k]: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })
 
   const setCol = (i, ch) => setP((q) => ({ ...q, colours: q.colours.map((x, j) => (j === i ? { ...x, ...ch } : x)) }))
-  const upload = (i) => (e) => {
-    const f = e.target.files?.[0]
-    if (!f) return
-    const img = new Image()
-    img.onload = () => { // shrink so it fits in browser storage
-      const s = Math.min(1, 900 / Math.max(img.width, img.height))
-      const c = document.createElement('canvas')
-      c.width = img.width * s; c.height = img.height * s
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height)
-      setCol(i, { img: c.toDataURL('image/jpeg', 0.82) })
-      URL.revokeObjectURL(img.src)
-    }
-    img.src = URL.createObjectURL(f)
-  }
-
   const save = (e) => {
     e.preventDefault()
     const price = parseFloat(p.priceEUR), sale = p.salePriceEUR === '' || p.salePriceEUR == null ? null : parseFloat(p.salePriceEUR)
@@ -130,9 +114,7 @@ function Editor({ initial, onClose }) {
     if (sale != null && !(sale > 0 && sale < price)) return setErr('Sale price must be lower than the normal price.')
     let id = p.id || slug(p.name)
     if (isNew) while (products.some((x) => x.id === id)) id += '-2'
-    const options = optText.split('\n').map((l) => l.split(':')).filter((x) => x.length > 1 && x[0].trim())
-      .map(([label, ...rest]) => ({ label: label.trim(), values: rest.join(':').split(',').map((v) => v.trim()).filter(Boolean) }))
-      .filter((x) => x.values.length)
+    const options = textToOptions(optText)
     const out = { ...p, id, name: p.name.trim(), priceEUR: price, salePriceEUR: sale, stock: Math.max(0, parseInt(p.stock) || 0), options }
     setProducts((ps) => (isNew ? [out, ...ps] : ps.map((x) => (x.id === initial.id ? out : x))))
     onClose()
@@ -149,15 +131,12 @@ function Editor({ initial, onClose }) {
             <h2>{isNew ? 'New product' : 'Edit product'}</h2>
             <button type="button" className="link" onClick={onClose}>Cancel</button>
           </div>
-          <div className="ed-preview"><Picture p={p} /></div>
+          <div className="ed-preview"><Tile p={p} /></div>
 
           <label>Name<input value={p.name} onChange={set('name')} required /></label>
           <div className="two">
             <label>Category
               <select value={p.category} onChange={set('category')}>{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
-            </label>
-            <label>Drawing if a colour has no photo
-              <select value={p.art} onChange={set('art')}>{arts.map((a) => <option key={a}>{a}</option>)}</select>
             </label>
           </div>
           <div className="two">
@@ -167,25 +146,23 @@ function Editor({ initial, onClose }) {
           <label>Description<textarea rows="3" value={p.description} onChange={set('description')} /></label>
 
           <fieldset>
-            <legend>Colours and photos</legend>
+            <legend>Colours</legend>
             <div className="col-rows">
               {p.colours.map((c, i) => (
                 <div key={i} className="col-row">
-                  <div className="col-thumb"><Picture p={p} c={i} /></div>
+                  <span className="col-thumb" style={{ background: c.hex }} />
                   <input type="color" value={c.hex} aria-label={`Colour ${i + 1}`} onChange={(e) => setCol(i, { hex: e.target.value })} />
                   <input value={c.name} aria-label={`Colour ${i + 1} name`} placeholder="Colour name" onChange={(e) => setCol(i, { name: e.target.value })} />
-                  <label className="btn btn-ghost btn-sm">{c.img ? 'Change photo' : 'Add photo'}<input type="file" accept="image/*" hidden onChange={upload(i)} /></label>
                   {p.colours.length > 1 && <button type="button" className="link small danger" onClick={() => setP({ ...p, colours: p.colours.filter((_, j) => j !== i) })}>Remove</button>}
                 </div>
               ))}
             </div>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setP({ ...p, colours: [...p.colours, { name: 'New colour', hex: '#8e8e93', img: '' }] })}>Add colour</button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setP({ ...p, colours: [...p.colours, { name: 'New colour', hex: '#8e8e93' }] })}>Add colour</button>
           </fieldset>
 
-          <label>Options, one per line, like “Size: S, M, L”
-            <textarea rows="4" value={optText} onChange={(e) => setOptText(e.target.value)} placeholder={'Size: S, M, L, XL\nModel: iPhone 15, iPhone 16'} />
+          <label>Options, one per line, like “Size: S, M, L”. For brand lists write “Model: Apple / iPhone 16, Samsung / Galaxy S25”.
+            <textarea rows="4" value={optText} onChange={(e) => setOptText(e.target.value)} placeholder={'Size: S, M, L, XL\nModel: Apple / iPhone 16, Samsung / Galaxy S25'} />
           </label>
-          <label>Personalisation question <span className="muted">(empty = not personalisable)</span><input value={p.personalise || ''} onChange={set('personalise')} /></label>
           <div className="two">
             <label>Stock<input type="number" min="0" value={p.stock} onChange={set('stock')} /></label>
             <label className="toggle toggle-block"><input type="checkbox" checked={p.featured} onChange={set('featured')} /><span>Show under “Most ordered”</span></label>
@@ -233,8 +210,6 @@ function Settings() {
           <label>Store name<input value={s.storeName} onChange={set('storeName')} /></label>
           <label>Order email<input type="email" value={s.email} onChange={set('email')} /></label>
         </div>
-        <label>Headline<input value={s.tagline} onChange={set('tagline')} maxLength={48} /></label>
-        <label>Intro sentence<textarea rows="2" value={s.intro} onChange={set('intro')} /></label>
         <div className="two">
           <label>Made in<input value={s.location} onChange={set('location')} /></label>
           <label>Making time<input value={s.leadTime} onChange={set('leadTime')} /></label>
