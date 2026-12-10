@@ -1,6 +1,2 @@
-.DS_Store
-Thumbs.db
-*.log
-.vscode/
-.idea/
-node_modules/
+node_modules
+.taste-skill

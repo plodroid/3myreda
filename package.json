@@ -1,0 +1,22 @@
+{
+  "name": "3myreda",
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "vite",
+    "build": "rm -rf build && vite build",
+    "preview": "vite preview --outDir .."
+  },
+  "dependencies": {
+    "@gsap/react": "^2.1.2",
+    "gsap": "^3.15.1",
+    "motion": "^15.0.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.3.1",
+    "vite": "^8.4.2"
+  },
+  "private": true,
+  "type": "module"
+}
