@@ -218,7 +218,7 @@ function Editor({ initial, base, save, onClose }) {
   return (
     <>
       <motion.div className="scrim" onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} />
-      <motion.aside className="sheet sheet-wide" role="dialog" aria-modal="true" aria-label={isNew ? 'New product' : `Edit ${initial.name}`}
+      <motion.aside className="sheet sheet-wide" data-lenis-prevent role="dialog" aria-modal="true" aria-label={isNew ? 'New product' : `Edit ${initial.name}`}
         initial={{ x: '100%' }} animate={{ x: 0 }} exit={{ x: '100%' }} transition={{ type: 'spring', bounce: 0, duration: 0.45 }}>
         <form onSubmit={submit} className="editor">
           <div className="sheet-head">

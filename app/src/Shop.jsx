@@ -12,8 +12,8 @@ const inkOn = (hex) => (lum(hex) > 0.6 ? '#1d1d1f' : '#ffffff')
 const optionCount = (p) => (p.options || []).reduce((t, o) => t * (o.groups ? Object.values(o.groups).flat().length : o.values.length), p.colours?.length || 1)
 const useCat = (p) => { const { categories } = useStore(); return categories.find((c) => c.id === p.category) || categories[0] }
 
-// The product's photo if the owner added one, otherwise its name on the category colour
-// (or on the chosen colour on the product page and in the basket).
+// The product's photo if the owner added one, otherwise its name on a surface that looks like
+// what it's made on: woven fabric (clothing), a glossy printed shell (printed), brushed metal (engraved).
 export function Tile({ p, c, small, big }) {
   const cat = useCat(p)
   const col = c != null ? p.colours?.[c] : null
@@ -21,11 +21,13 @@ export function Tile({ p, c, small, big }) {
   const bg = col ? col.hex : cat.tint
   const fg = col ? inkOn(col.hex) : cat.ink
   return (
-    <motion.div className={`tile${small ? ' tile-sm' : ''}${big ? ' tile-big' : ''}`} animate={{ backgroundColor: bg, color: fg }} initial={false} transition={{ duration: 0.45 }}>
+    <motion.div className={`tile mat-${p.category}${small ? ' tile-sm' : ''}${big ? ' tile-big' : ''}${col && lum(col.hex) < 0.6 ? ' on-dark' : ''}`}
+      animate={{ backgroundColor: bg, color: fg }} initial={false} transition={{ duration: 0.6, ease }}>
+      <span className="tile-sheen" aria-hidden="true" />
       <span className="tile-name">{small ? p.name.split(' ')[0] : p.name}</span>
       {!small && !col && (
         <span className="tile-dots" aria-hidden="true">
-          {p.colours.slice(0, 6).map((x, i) => <i key={i} style={{ background: x.hex }} />)}
+          {p.colours.slice(0, 6).map((x, i) => <i key={i} style={{ background: x.hex, '--i': i }} />)}
           {p.colours.length > 6 && <b>+{p.colours.length - 6}</b>}
         </span>
       )}
@@ -40,25 +42,37 @@ export function Price({ p }) {
     : <span className="price">{price(p.priceEUR)}</span>
 }
 
-export function ProductCard({ p }) {
+// Light that follows the pointer across a surface. Writes CSS variables, so React never re-renders.
+export const spotlight = {
+  onPointerMove: (e) => {
+    if (e.pointerType !== 'mouse') return
+    const el = e.currentTarget, r = el.getBoundingClientRect()
+    el.style.setProperty('--mx', `${((e.clientX - r.left) / r.width) * 100}%`)
+    el.style.setProperty('--my', `${((e.clientY - r.top) / r.height) * 100}%`)
+  },
+}
+
+export function ProductCard({ p, feature }) {
   const { t } = useStore()
   const ref = useRef(null)
   const mx = useMotionValue(0), my = useMotionValue(0)
-  const rx = useSpring(useTransform(my, [-0.5, 0.5], [6, -6]), { stiffness: 250, damping: 22 })
-  const ry = useSpring(useTransform(mx, [-0.5, 0.5], [-7, 7]), { stiffness: 250, damping: 22 })
+  const rx = useSpring(useTransform(my, [-0.5, 0.5], [4, -4]), { stiffness: 200, damping: 26 })
+  const ry = useSpring(useTransform(mx, [-0.5, 0.5], [-5, 5]), { stiffness: 200, damping: 26 })
   const move = (e) => {
+    spotlight.onPointerMove(e)
     if (e.pointerType !== 'mouse') return
     const r = ref.current.getBoundingClientRect()
     mx.set((e.clientX - r.left) / r.width - 0.5); my.set((e.clientY - r.top) / r.height - 0.5)
   }
   const leave = () => { mx.set(0); my.set(0) }
   return (
-    <motion.a href={`#/p/${p.id}`} className="card" ref={ref} onPointerMove={move} onPointerLeave={leave}
-      style={{ rotateX: rx, rotateY: ry, transformPerspective: 900 }} whileHover={{ y: -4 }} whileTap={{ scale: 0.98 }} transition={snappy}>
+    <motion.a href={`#/p/${p.id}`} className={`card${feature ? ' card-feature' : ''}`} ref={ref} onPointerMove={move} onPointerLeave={leave}
+      style={{ rotateX: rx, rotateY: ry, transformPerspective: 1000 }}>
       <div className="card-art">
         <Tile p={p} />
         {p.salePriceEUR != null && <span className="tag">Sale</span>}
         {p.stock === 0 && <span className="tag tag-dark">Sold out</span>}
+        <span className="card-go" aria-hidden="true"><Icon d={icons.arrow} size={18} /></span>
       </div>
       <div className="card-info">
         <h3>{p.name}</h3>
@@ -66,6 +80,37 @@ export function ProductCard({ p }) {
       </div>
       <p className="card-sub">{t('colours', { n: p.colours.length })} · {t('options', { n: optionCount(p).toLocaleString() })}</p>
     </motion.a>
+  )
+}
+
+// A slow-turning deck of the most popular pieces at the top of the shop.
+function Showcase({ items }) {
+  const [i, setI] = useState(0)
+  const [hold, setHold] = useState(false)
+  useEffect(() => {
+    if (hold || items.length < 2) return
+    const id = setInterval(() => setI((x) => (x + 1) % items.length), 3800)
+    return () => clearInterval(id)
+  }, [hold, items.length])
+  if (!items.length) return null
+  return (
+    <div className="showcase" onPointerEnter={() => setHold(true)} onPointerLeave={() => setHold(false)} aria-label="Popular right now">
+      {items.map((p, k) => {
+        const d = (k - i + items.length) % items.length // 0 = front
+        return (
+          <motion.a key={p.id} href={`#/p/${p.id}`} className="show-card" tabIndex={d === 0 ? 0 : -1} aria-hidden={d !== 0}
+            {...spotlight}
+            animate={{ x: d * 34, y: d * -18, scale: 1 - d * 0.07, rotate: d * 3, opacity: d > 2 ? 0 : 1 - d * 0.18, zIndex: 10 - d, filter: `blur(${d * 0.6}px)` }}
+            transition={{ duration: 0.9, ease }}>
+            <Tile p={p} />
+            <span className="show-meta"><strong>{p.name}</strong><Price p={p} /></span>
+          </motion.a>
+        )
+      })}
+      <div className="show-dots" role="tablist" aria-label="Choose product">
+        {items.map((p, k) => <button key={p.id} role="tab" aria-selected={k === i} aria-label={p.name} onClick={() => setI(k)} />)}
+      </div>
+    </div>
   )
 }
 
@@ -98,9 +143,12 @@ function Search() {
 const sorts = [['popular', 'popular'], ['low', 'lowHigh'], ['high', 'highLow'], ['az', 'az']]
 
 export function Shop({ cat }) {
-  const { products, categories, catName, query, setQuery, recent, t } = useStore()
+  const { products, categories, catName, query, setQuery, recent, t, lang } = useStore()
   const [sort, setSort] = useState('popular')
   const active = categories.find((c) => c.id === cat)
+  const title = active ? catName(active) : t('shopAll')
+  const featured = useMemo(() => products.filter((p) => (!cat || p.category === cat)).sort((a, b) => (b.sold || 0) - (a.sold || 0)).slice(0, 4), [products, cat])
+  const bento = !query && sort === 'popular'
   const list = useMemo(() => {
     const q = query.trim().toLowerCase()
     let l = products.filter((p) => (!cat || p.category === cat) && (!q || (p.name + ' ' + p.description).toLowerCase().includes(q)))
@@ -117,8 +165,20 @@ export function Shop({ cat }) {
   return (
     <section className="wrap shop">
       <div className="shop-head">
-        <h1>{active ? catName(active) : t('shopAll')}</h1>
-        <p className="lede">{active ? active.blurb : t('lede')}</p>
+        <div className="shop-head-text">
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.h1 key={(cat || 'all') + lang} aria-label={title}>
+              {title.split(' ').map((w, k) => (
+                <span className="word" key={k}><motion.span initial={{ y: '105%' }} animate={{ y: 0 }} exit={{ y: '-105%', transition: { duration: 0.2 } }}
+                  transition={{ duration: 0.7, ease, delay: k * 0.06 }}>{w}</motion.span>{' '}</span>
+              ))}
+            </motion.h1>
+          </AnimatePresence>
+          <motion.p key={cat || 'all'} className="lede" initial={{ opacity: 0, y: 8, filter: 'blur(4px)' }} animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }} transition={{ duration: 0.5, ease, delay: 0.15 }}>
+            {active ? active.blurb : t('lede')}
+          </motion.p>
+        </div>
+        <Showcase items={featured} />
       </div>
 
       <nav className="cats" aria-label="Categories">
@@ -152,10 +212,10 @@ export function Shop({ cat }) {
       <div className="grid">
         <AnimatePresence mode="popLayout" initial={false}>
           {list.map((p, i) => (
-            <motion.div key={p.id} layout="position"
-              initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0, transition: { duration: 0.35, ease, delay: Math.min(i, 8) * 0.025 } }}
+            <motion.div key={p.id} layout="position" className={bento && i === 0 ? 'cell-feature' : undefined}
+              initial={{ opacity: 0, y: 16, filter: 'blur(6px)' }} animate={{ opacity: 1, y: 0, filter: 'blur(0px)', transition: { duration: 0.6, ease, delay: Math.min(i, 8) * 0.04 } }}
               exit={{ opacity: 0, transition: { duration: 0.15 } }} transition={{ layout: { duration: 0.45, ease } }}>
-              <ProductCard p={p} />
+              <ProductCard p={p} feature={bento && i === 0} />
             </motion.div>
           ))}
         </AnimatePresence>
@@ -234,7 +294,7 @@ export function Product({ id }) {
     <>
       <section className="wrap pdp" style={{ '--tint': cat.tint }}>
         <div className="pdp-media">
-          <div className="pdp-art">
+          <div className="pdp-art" {...spotlight}>
             <Tile p={p} c={c} big />
             {!p.image && (
               <AnimatePresence mode="popLayout">
@@ -284,6 +344,11 @@ export function Product({ id }) {
               </motion.button>
             </div>
           </fieldset>
+
+          <div className="buy-bar" aria-hidden="true">
+            <span><strong>{p.name}</strong><Price p={p} /></span>
+            <button className="btn" tabIndex={-1} onClick={add} disabled={p.stock === 0}>{p.stock === 0 ? 'Sold out' : t('add')}</button>
+          </div>
 
           <dl className="facts">
             <div><dt>{t('makingTime')}</dt><dd>{settings.leadTime}</dd></div>

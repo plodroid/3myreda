@@ -1,5 +1,6 @@
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
+import Lenis from 'lenis'
 import { symbols, useRoute, useStore } from './store.jsx'
 import { LANGS } from './i18n.js'
 import { isOwner, OWNER_EMAILS } from './data.js'
@@ -14,7 +15,7 @@ export const ease = [0.22, 1, 0.36, 1]
 export const spring = { type: 'spring', bounce: 0.1, duration: 0.45 }
 export const snappy = { type: 'spring', bounce: 0, duration: 0.35 }
 export const smooth = { duration: 0.4, ease }
-export const press = { whileHover: { scale: 1.02 }, whileTap: { scale: 0.97 }, transition: { type: 'spring', bounce: 0.2, duration: 0.3 } }
+export const press = { whileHover: { scale: 1.02 }, whileTap: { scale: 0.96 }, transition: { type: 'spring', bounce: 0, duration: 0.3 } }
 
 const flagFiles = import.meta.glob('../../node_modules/flag-icons/flags/4x3/{gb,fr,es,de,it,pt,nl,pl,se,dk,no,fi,is,ie,gr,cz,sk,hu,ro,bg,hr,rs,si,ee,lv,lt,mt,es-ct,al,mk,ua,ru,tr,dz,il,cn,jp,kr,in,id,vn,th}.svg', { eager: true, query: '?url', import: 'default' })
 export const flag = (code) => flagFiles[`../../node_modules/flag-icons/flags/4x3/${code}.svg`]
@@ -23,6 +24,14 @@ export default function App() {
   const route = useRoute()
   const { settings } = useStore()
   useEffect(() => { document.title = `${settings.storeName} — custom printed and engraved` }, [settings.storeName])
+  // Smooth wheel scrolling on desktop; touch keeps the phone's own scroll.
+  useEffect(() => {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const lenis = new Lenis({ duration: 1.1, smoothWheel: true })
+    let id = requestAnimationFrame(function raf(t) { lenis.raf(t); id = requestAnimationFrame(raf) })
+    window.__lenis = lenis
+    return () => { cancelAnimationFrame(id); lenis.destroy() }
+  }, [])
 
   const kind = !route[0] || route[0] === 'c' ? 'shop' : route[0]
   const page = {
@@ -39,8 +48,9 @@ export default function App() {
       <Nav />
       <AnimatePresence mode="wait" initial={false}>
         <motion.main id="main" key={kind + (kind === 'p' ? route[1] : '')}
-          initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
-          transition={{ duration: 0.3, ease }}>
+          initial={{ opacity: 0, y: 12, filter: 'blur(6px)' }} animate={{ opacity: 1, y: 0, filter: 'blur(0px)', transition: { duration: 0.5, ease } }}
+          exit={{ opacity: 0, y: -8, filter: 'blur(4px)', transition: { duration: 0.18, ease } }}
+          onAnimationComplete={(d) => d.filter === 'blur(0px)' && (document.getElementById('main').style.filter = '')}>
           {page}
         </motion.main>
       </AnimatePresence>
@@ -62,6 +72,7 @@ export const icons = {
   x: <path d="M6 6l12 12M18 6 6 18" />,
   edit: <><path d="M4 20h4L19 9l-4-4L4 16v4Z" /><path d="m13.5 6.5 4 4" /></>,
   chat: <path d="M4 5h16v11H9l-5 4V5Z" />,
+  arrow: <path d="M7 17 17 7M9 7h8v8" />,
   star: <path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" />,
 }
 export { Icon }
@@ -69,8 +80,14 @@ export { Icon }
 function Nav() {
   const { settings, cart, setCartOpen, user, setQuery, t } = useStore()
   const count = cart.reduce((n, l) => n + l.qty, 0)
+  const [floating, setFloating] = useState(false)
+  useEffect(() => {
+    const on = () => setFloating(scrollY > 24)
+    on(); addEventListener('scroll', on, { passive: true })
+    return () => removeEventListener('scroll', on)
+  }, [])
   return (
-    <header className="nav">
+    <header className={`nav${floating ? ' floating' : ''}`}>
       <a href="#/" className="wordmark" onClick={() => setQuery('')}>{settings.storeName}</a>
       <div className="nav-end">
         {OWNER_EMAILS.length > 0 && isOwner(user) && <a className="owner-pill" href="#/owner"><Icon d={icons.edit} size={16} /> Edit shop</a>}
@@ -84,7 +101,7 @@ function Nav() {
           <AnimatePresence>
             {count > 0 && (
               <motion.span key={count} className="bag-count" initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}
-                exit={{ scale: 0.6, opacity: 0 }} transition={{ type: 'spring', bounce: 0.35, duration: 0.4 }}>{count}</motion.span>
+                exit={{ scale: 0.6, opacity: 0 }} transition={{ type: 'spring', bounce: 0, duration: 0.35 }}>{count}</motion.span>
             )}
           </AnimatePresence>
         </motion.button>
@@ -120,7 +137,7 @@ function Language() {
       </motion.button>
       <AnimatePresence>
         {open && (
-          <motion.div className="cur-menu lang-menu" role="menu" {...menuMotion}>
+          <motion.div className="cur-menu lang-menu" data-lenis-prevent role="menu" {...menuMotion}>
             <input className="lang-filter" placeholder="Search language" value={q} onChange={(e) => setQ(e.target.value)} autoFocus aria-label="Search language" />
             <ul>
               {list.map(([c, v]) => (
@@ -182,7 +199,7 @@ function Cart() {
       {cartOpen && (
         <>
           <motion.div className="scrim" onClick={() => setCartOpen(false)} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} />
-          <motion.aside className="sheet" role="dialog" aria-modal="true" aria-label={t('basket')}
+          <motion.aside className="sheet" data-lenis-prevent role="dialog" aria-modal="true" aria-label={t('basket')}
             initial={{ x: '100%' }} animate={{ x: 0 }} exit={{ x: '100%' }} transition={{ type: 'spring', bounce: 0, duration: 0.45 }}
             drag="x" dragConstraints={{ left: 0, right: 0 }} dragElastic={{ left: 0, right: 0.6 }}
             onDragEnd={(_, i) => (i.offset.x > 120 || i.velocity.x > 500) && setCartOpen(false)}>

@@ -85,7 +85,7 @@ export function useRoute() {
   const [r, setR] = useState(get)
   useEffect(() => {
     const page = (p) => { const x = p.split('/')[1] || ''; return x === 'c' ? '' : x + (x === 'p' ? p.split('/')[2] : '') }
-    const on = () => { const n = get(); setR((old) => { if (page(old) !== page(n)) window.scrollTo({ top: 0 }); return n }) }
+    const on = () => { const n = get(); setR((old) => { if (page(old) !== page(n)) (window.__lenis ? window.__lenis.scrollTo(0, { immediate: true }) : window.scrollTo({ top: 0 })); return n }) }
     addEventListener('hashchange', on)
     return () => removeEventListener('hashchange', on)
   }, [])
