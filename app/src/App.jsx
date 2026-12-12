@@ -1,5 +1,6 @@
-import { AnimatePresence, MotionConfig, motion } from 'motion/react'
+import { AnimatePresence, MotionConfig, motion, useDragControls } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import Lenis from 'lenis'
 import { symbols, useRoute, useStore } from './store.jsx'
 import { LANGS } from './i18n.js'
@@ -70,6 +71,7 @@ export const icons = {
   user: <><circle cx="12" cy="8" r="4" /><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" /></>,
   bag: <><path d="M5 8h14l-1 13H6L5 8Z" /><path d="M9 8V6a3 3 0 0 1 6 0v2" /></>,
   x: <path d="M6 6l12 12M18 6 6 18" />,
+  trash: <><path d="M5 7h14" /><path d="M10 7V5h4v2" /><path d="M7 7l1 13h8l1-13" /></>,
   edit: <><path d="M4 20h4L19 9l-4-4L4 16v4Z" /><path d="m13.5 6.5 4 4" /></>,
   chat: <path d="M4 5h16v11H9l-5 4V5Z" />,
   arrow: <path d="M7 17 17 7M9 7h8v8" />,
@@ -114,7 +116,8 @@ function useClickAway(open, setOpen) {
   const ref = useRef(null)
   useEffect(() => {
     if (!open) return
-    const close = (e) => { if (!ref.current?.contains(e.target) || e.key === 'Escape') setOpen(false) }
+    // taps inside a bottom sheet (rendered outside this element) must not count as "away"
+    const close = (e) => { if ((!ref.current?.contains(e.target) && !e.target.closest?.('[data-menu]')) || e.key === 'Escape') setOpen(false) }
     addEventListener('pointerdown', close); addEventListener('keydown', close)
     return () => { removeEventListener('pointerdown', close); removeEventListener('keydown', close) }
   }, [open, setOpen])
@@ -122,12 +125,69 @@ function useClickAway(open, setOpen) {
 }
 const menuMotion = { initial: { opacity: 0, y: -6, scale: 0.98 }, animate: { opacity: 1, y: 0, scale: 1 }, exit: { opacity: 0, y: -4, scale: 0.98 }, transition: { duration: 0.18, ease } }
 
+export function useMobile() {
+  const q = '(max-width: 760px)'
+  const [m, setM] = useState(() => matchMedia(q).matches)
+  useEffect(() => {
+    const mq = matchMedia(q), f = () => setM(mq.matches)
+    mq.addEventListener('change', f)
+    return () => mq.removeEventListener('change', f)
+  }, [])
+  return m
+}
+
+// Stops the page scrolling behind a sheet.
+function useScrollLock(on) {
+  useEffect(() => {
+    if (!on) return
+    window.__lenis?.stop()
+    const el = document.documentElement, prev = el.style.overflow
+    el.style.overflow = 'hidden'
+    return () => { el.style.overflow = prev; window.__lenis?.start() }
+  }, [on])
+}
+
+// A dropdown on desktop; on a phone the same content slides up as a bottom sheet you can drag away.
+function Pop({ open, onClose, label, className = '', children }) {
+  const mobile = useMobile()
+  const controls = useDragControls()
+  useScrollLock(open && mobile)
+  if (!mobile) {
+    return (
+      <AnimatePresence>
+        {open && <motion.div className={`cur-menu ${className}`} data-menu data-lenis-prevent role="menu" {...menuMotion}>{children}</motion.div>}
+      </AnimatePresence>
+    )
+  }
+  return createPortal(
+    <>
+      <AnimatePresence>
+        {open && <motion.div key="s" className="scrim scrim-menu" data-menu onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }} />}
+      </AnimatePresence>
+      <AnimatePresence>
+        {open && (
+          <motion.div key="m" className={`menu-sheet ${className}`} data-menu data-lenis-prevent role="dialog" aria-modal="true" aria-label={label}
+            initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }} transition={{ type: 'spring', bounce: 0, duration: 0.45 }}
+            drag="y" dragControls={controls} dragListener={false} dragConstraints={{ top: 0, bottom: 0 }} dragElastic={{ top: 0, bottom: 0.7 }}
+            onDragEnd={(_, i) => (i.offset.y > 110 || i.velocity.y > 600) && onClose()}>
+            <div className="sheet-grip" onPointerDown={(e) => controls.start(e)} aria-hidden="true"><i /></div>
+            <div className="menu-title">{label}</div>
+            {children}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </>,
+    document.body,
+  )
+}
+
 function Language() {
   const { lang, setLang } = useStore()
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
   const ref = useClickAway(open, setOpen)
   const cur = LANGS[lang] || LANGS.en
+  const mobile = useMobile()
   const list = Object.entries(LANGS).filter(([c, v]) => !q || (v[0] + ' ' + c).toLowerCase().includes(q.toLowerCase()))
   return (
     <div className="cur" ref={ref}>
@@ -135,22 +195,18 @@ function Language() {
         <img className="flag" src={flag(cur[1])} alt="" />
         <span className="lang-code">{(LANGS[lang] ? lang : 'en').toUpperCase()}</span>
       </motion.button>
-      <AnimatePresence>
-        {open && (
-          <motion.div className="cur-menu lang-menu" data-lenis-prevent role="menu" {...menuMotion}>
-            <input className="lang-filter" placeholder="Search language" value={q} onChange={(e) => setQ(e.target.value)} autoFocus aria-label="Search language" />
-            <ul>
-              {list.map(([c, v]) => (
-                <li key={c} role="none">
-                  <button role="menuitemradio" aria-checked={lang === c} onClick={() => { setLang(c); setOpen(false) }}>
-                    <img className="flag" src={flag(v[1])} alt="" /><span>{v[0]}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <Pop open={open} onClose={() => setOpen(false)} label="Language" className="lang-menu">
+        <input className="lang-filter" placeholder="Search language" value={q} onChange={(e) => setQ(e.target.value)} autoFocus={!mobile} aria-label="Search language" />
+        <ul>
+          {list.map(([c, v]) => (
+            <li key={c} role="none">
+              <button role="menuitemradio" aria-checked={lang === c} onClick={() => { setLang(c); setOpen(false) }}>
+                <img className="flag" src={flag(v[1])} alt="" /><span>{v[0]}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </Pop>
     </div>
   )
 }
@@ -168,19 +224,17 @@ function Currency() {
           <path d="M1 3l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
         </motion.svg>
       </motion.button>
-      <AnimatePresence>
-        {open && (
-          <motion.ul className="cur-menu" role="menu" {...menuMotion}>
-            {Object.keys(symbols).map((c) => (
-              <li key={c} role="none">
-                <button role="menuitemradio" aria-checked={currency === c} onClick={() => { setCurrency(c); setOpen(false) }}>
-                  <span>{symbols[c]} {c}</span><span className="small">{{ EUR: 'Euro', USD: 'US dollar', GBP: 'Pound' }[c]}</span>
-                </button>
-              </li>
-            ))}
-          </motion.ul>
-        )}
-      </AnimatePresence>
+      <Pop open={open} onClose={() => setOpen(false)} label="Currency">
+        <ul>
+          {Object.keys(symbols).map((c) => (
+            <li key={c} role="none">
+              <button role="menuitemradio" aria-checked={currency === c} onClick={() => { setCurrency(c); setOpen(false) }}>
+                <span>{symbols[c]} {c}</span><span className="small">{{ EUR: 'Euro', USD: 'US dollar', GBP: 'Pound' }[c]}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </Pop>
     </div>
   )
 }
@@ -193,6 +247,7 @@ function Cart() {
     return () => removeEventListener('keydown', k)
   }, [setCartOpen])
   const total = subtotal + shipping
+  useScrollLock(cartOpen)
 
   return (
     <AnimatePresence>
@@ -247,7 +302,7 @@ function Cart() {
                   <div className="grand"><dt>{t('total')}</dt><dd>{price(total)}</dd></div>
                 </dl>
                 <motion.a className="btn btn-full" href="#/checkout" onClick={() => setCartOpen(false)} {...press}>{t('sendOrder')}</motion.a>
-                <button className="link small" onClick={() => setCart([])}>{t('clear')}</button>
+                <button className="icon-btn cart-clear" aria-label="Clear basket" title="Clear basket" onClick={() => setCart([])}><Icon d={icons.trash} /></button>
               </>
             )}
           </motion.aside>

@@ -275,14 +275,31 @@ export function Product({ id }) {
   const [picked, setPicked] = useState({})
   const [qty, setQty] = useState(1)
   const [missing, setMissing] = useState(null)
+  const [barOn, setBarOn] = useState(false)
   const btn = useRef(null)
   const cat = useCat(p || { category: '' })
   useEffect(() => { if (p) viewed(p.id) }, [id]) // eslint-disable-line
+  // the floating buy bar (phones) only shows once the real button has scrolled out of view
+  useEffect(() => {
+    const el = btn.current
+    if (!el) return
+    const io = new IntersectionObserver(([e]) => setBarOn(!e.isIntersecting && e.boundingClientRect.top > 0), { rootMargin: '0px 0px -10% 0px' })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [id, !!p])
   if (!p) return <section className="wrap shop"><h1>Not found</h1><p className="lede"><a className="link" href="#/">{t('keepShopping')}</a></p></section>
 
   const opts = p.options || []
   const related = products.filter((x) => x.category === p.category && x.id !== p.id).slice(0, 4)
   const seen = recent.map((r) => products.find((x) => x.id === r)).filter(Boolean)
+  // the floating buy bar (phones) only shows once the real button has scrolled out of view
+  useEffect(() => {
+    const el = btn.current
+    if (!el) return
+    const io = new IntersectionObserver(([e]) => setBarOn(!e.isIntersecting && e.boundingClientRect.top > 0), { rootMargin: '0px 0px -10% 0px' })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [id])
   const add = () => {
     const gap = opts.find((o) => !picked[o.label])
     if (gap) { setMissing((m) => ({ label: gap.label, n: (m?.n || 0) + 1 })); document.getElementById('opt-' + gap.label)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return }
@@ -345,7 +362,7 @@ export function Product({ id }) {
             </div>
           </fieldset>
 
-          <div className="buy-bar" aria-hidden="true">
+          <div className={`buy-bar${barOn ? ' on' : ''}`} aria-hidden="true">
             <span><strong>{p.name}</strong><Price p={p} /></span>
             <button className="btn" tabIndex={-1} onClick={add} disabled={p.stock === 0}>{p.stock === 0 ? 'Sold out' : t('add')}</button>
           </div>
