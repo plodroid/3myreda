@@ -140,15 +140,32 @@ function Search() {
   )
 }
 
+// Temporary demo: soft organic cards instead of squares. Remembered per viewer.
+function useFluid() {
+  const [on, setOn] = useState(() => { try { return localStorage.getItem('fluid') === '1' } catch { return false } })
+  const set = (v) => { setOn(v); try { localStorage.setItem('fluid', v ? '1' : '0') } catch { /* private mode */ } }
+  return [on, set]
+}
+
+function FluidSwitch({ on, set }) {
+  return (
+    <button className="fluid-switch" role="switch" aria-checked={on} onClick={() => set(!on)}>
+      <span className="fluid-track"><motion.span className="fluid-knob" layout transition={snappy} /></span>
+      <span className="fluid-label">Fluid</span>
+    </button>
+  )
+}
+
 const sorts = [['popular', 'popular'], ['low', 'lowHigh'], ['high', 'highLow'], ['az', 'az']]
 
 export function Shop({ cat }) {
   const { products, categories, catName, query, setQuery, recent, t, lang } = useStore()
   const [sort, setSort] = useState('popular')
+  const [fluid, setFluid] = useFluid()
   const active = categories.find((c) => c.id === cat)
   const title = active ? catName(active) : t('shopAll')
   const featured = useMemo(() => products.filter((p) => (!cat || p.category === cat)).sort((a, b) => (b.sold || 0) - (a.sold || 0)).slice(0, 4), [products, cat])
-  const bento = !query && sort === 'popular'
+  const bento = !query && sort === 'popular' && !fluid
   const list = useMemo(() => {
     const q = query.trim().toLowerCase()
     let l = products.filter((p) => (!cat || p.category === cat) && (!q || (p.name + ' ' + p.description).toLowerCase().includes(q)))
@@ -206,10 +223,11 @@ export function Shop({ cat }) {
           ))}
         </div>
         <Search />
+        <FluidSwitch on={fluid} set={setFluid} />
         <span className="count muted">{t('products', { n: list.length })}</span>
       </div>
 
-      <div className="grid">
+      <div className={`grid${fluid ? ' fluid' : ''}`}>
         <AnimatePresence mode="popLayout" initial={false}>
           {list.map((p, i) => (
             <motion.div key={p.id} layout="position" className={bento && i === 0 ? 'cell-feature' : undefined}

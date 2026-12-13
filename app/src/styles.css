@@ -636,3 +636,50 @@ a, button, input, select, textarea, label { touch-action: manipulation; }
 @media (max-width: 760px) {
   .nav.floating { background: rgba(251, 251, 253, 0.94); -webkit-backdrop-filter: blur(24px) saturate(160%); backdrop-filter: blur(24px) saturate(160%); }
 }
+
+/* ============ Fluid cards (demo toggle) ============
+   Same cards, no squares: each one is its own soft shape, heights vary, and the shape drifts a little on hover.
+   Only shape and position change, so switching morphs the existing cards instead of reloading them. */
+.card-art { transition: box-shadow .5s var(--ease-out), transform .5s var(--ease-out), border-radius .6s var(--ease-out); }
+.grid.fluid { display: block; columns: 4; column-gap: 28px; }
+.grid.fluid > * { break-inside: avoid; margin-bottom: 44px; }
+.grid.fluid .card-art { aspect-ratio: var(--ar, 1); border-radius: var(--b1, 50%); }
+.grid.fluid .card-info { flex-direction: column; align-items: center; text-align: center; gap: 2px; margin-top: 18px; }
+.grid.fluid .card-sub { margin-top: 0; }
+.grid.fluid .tile { padding: 14%; }
+.grid.fluid .tile-dots { left: 50%; bottom: 13%; transform: translateX(-50%); }
+.grid.fluid .card-go { right: 17%; bottom: 17%; }
+.grid.fluid .tag { top: 15%; right: 17%; }
+
+/* Six organic shapes (8-value radius) and six heights, cycled. b2 is where the shape rests after hover. */
+.grid.fluid > :nth-child(6n+1) { --ar: 1;    --b1: 62% 38% 54% 46% / 52% 58% 42% 48%; --b2: 40% 60% 42% 58% / 60% 44% 56% 40%; }
+.grid.fluid > :nth-child(6n+2) { --ar: 5/6;  --b1: 46% 54% 38% 62% / 58% 42% 58% 42%; --b2: 58% 42% 56% 44% / 44% 56% 44% 56%; }
+.grid.fluid > :nth-child(6n+3) { --ar: 1;    --b1: 54% 46% 60% 40% / 44% 56% 44% 56%; --b2: 44% 56% 46% 54% / 56% 42% 58% 44%; }
+.grid.fluid > :nth-child(6n+4) { --ar: 6/5;  --b1: 40% 60% 50% 50% / 58% 40% 60% 42%; --b2: 56% 44% 40% 60% / 42% 58% 42% 58%; }
+.grid.fluid > :nth-child(6n+5) { --ar: 4/5;  --b1: 58% 42% 44% 56% / 46% 54% 46% 54%; --b2: 42% 58% 58% 42% / 56% 44% 56% 44%; }
+.grid.fluid > :nth-child(6n)   { --ar: 1;    --b1: 44% 56% 62% 38% / 62% 38% 52% 48%; --b2: 56% 44% 40% 60% / 40% 60% 46% 54%; }
+.grid.fluid .card:hover .card-art, .grid.fluid .card:focus-visible .card-art { border-radius: var(--b2); }
+
+/* Switch */
+.fluid-switch { display: inline-flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 14px 0 8px; border-radius: 99px; font-size: 14px; font-weight: 600; color: var(--muted);
+  background: rgba(255,255,255,.8); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); box-shadow: var(--lift); transition: color .2s, transform .16s var(--ease-out); }
+.fluid-switch:active { transform: scale(.96); }
+.fluid-switch[aria-checked="true"] { color: var(--ink); }
+.fluid-track { width: 40px; height: 24px; padding: 3px; border-radius: 99px; background: var(--surface-2); display: flex; transition: background-color .3s var(--ease-out); }
+.fluid-switch[aria-checked="true"] .fluid-track { background: var(--accent); justify-content: flex-end; }
+.fluid-knob { width: 18px; height: 18px; border-radius: 99px; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+.fluid-switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+@media (max-width: 1100px) { .grid.fluid { columns: 3; } }
+@media (max-width: 860px) { .grid.fluid { columns: 3; column-gap: 20px; } }
+@media (max-width: 760px) {
+  .grid.fluid { columns: 2; column-gap: 14px; }
+  .grid.fluid > * { margin-bottom: 30px; }
+  .toolbar .fluid-switch { order: -1; }
+  .grid.fluid .card-info h3 { font-size: 16px; }
+}
+@media (prefers-reduced-motion: reduce) { .card-art { transition: box-shadow .2s, transform .2s; } }
+
+/* The showcase deck's rear card pokes past the right edge on wide screens; clip (not hidden) keeps sticky bars working. */
+html, body { overflow-x: clip; }
+.grid.fluid .card-sub { text-align: center; }
